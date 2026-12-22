@@ -6,6 +6,9 @@ It has the same tools, laid out for fingers and a small screen.
 - **Name**, **Least**, **Most** and **Compare** are the second row of buttons. After **Show**, or a tap on a
   name in a list, the map comes back with the name's figures and shades under it, then the trend chart.
   **◀ List** goes back to the list, and **End** takes the name off the map.
+- The trend chart is kept low so the map stays large: its hint and **Clear**, **Save CSV…** and **Cancel** are on one
+  line under it. The hint **Gap: under 5** means a year with fewer than 5 babies, which is not in the names file.
+- The buttons are 32 pixels high or a little more; the rows of the name lists are higher (40), for a finger.
 - Drag with one finger to move the map, pinch or double-tap to zoom. **Window** zooms to a box you draw.
 - A tap on a state shows its MapTip and, when a name is on the map, puts the state in the chart or takes it off.
 - **Tools ▾** has ID, MapTips, Bookmarks…, Layers in first order and the help.
