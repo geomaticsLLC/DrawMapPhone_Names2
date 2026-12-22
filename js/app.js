@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=1';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=1';
-import { geodeticDistance } from './geo.js?v=1';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=2';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=2';
+import { geodeticDistance } from './geo.js?v=2';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -73,7 +73,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=1', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=2', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -2325,7 +2325,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=1');
+    const m = await import('./testhooks.js?v=2');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2413,7 +2413,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=1', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=2', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
@@ -2866,8 +2866,8 @@ async function nameClick(p) {
 }
 
 function nameChartText() {
-  if (nameChartFollows) return "Follows the state at the middle of the map.  Tap states to compare them.";
-  return (nameChart.some((s) => s.state === NAME_ALL_STATES) ? 'All: the states added together.  ' : '') + 'Tap a state to add it, or again to take it off.  A gap: fewer than 5 babies.';
+  if (nameChartFollows) return 'Follows the map. Tap states to compare.';
+  return 'Tap states to add or remove. Gap: under 5.';
 }
 
 function openNameChart() {
@@ -2949,13 +2949,13 @@ function nameChartFrame(view, c, g, textH) {
     keyX += w + 16 * u;
   }
   const keyH = (keyLine + 1) * textH;
-  const rows = Math.max(2, Math.min(5, Math.floor((c.height - keyH - textH - 28 * u) / (textH * 1.5))));   // Fewer grid lines in a low window, so their numbers do not touch.
+  const rows = Math.max(2, Math.min(5, Math.floor((c.height - keyH - textH - 19 * u) / (textH * 1.5))));   // Fewer grid lines in a low window, so their numbers do not touch.
   let stepV = niceStep(most, rows);
   if (view.show !== NAME_SHARE) stepV = Math.max(1, stepV);
   const topV = Math.max(stepV, Math.ceil(most / stepV - 1e-9) * stepV);
   const dec = view.show !== NAME_SHARE || stepV >= 1 ? 0 : stepV >= 0.1 ? 1 : stepV >= 0.01 ? 2 : 3;
   const left = g.measureText(nameNum(topV, dec)).width + 14 * u;
-  const top = keyH + 16 * u, right = Math.max(...['WW', ...view.series.map(seriesShortText)].map((s) => g.measureText(s).width)) + 18 * u, bottom = textH + 12 * u;
+  const top = keyH + 11 * u, right = Math.max(...['WW', ...view.series.map(seriesShortText)].map((s) => g.measureText(s).width)) + 18 * u, bottom = textH + 8 * u;
   const plot = { left, top, width: Math.max(10, c.width - left - right), height: Math.max(10, c.height - top - bottom) };
   plot.right = plot.left + plot.width; plot.bottom = plot.top + plot.height;
   return {
@@ -2991,7 +2991,7 @@ function drawNameChart(view = trendView) {
   const line = (x0, y0, x1, y1) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
   // The key: a short line and the state, across the top.
   for (const k of fr.keys) {
-    const kx = P.left + k.x, ky = 6 * u + k.line * textH;
+    const kx = P.left + k.x, ky = 3 * u + k.line * textH;
     g.strokeStyle = NAME_SERIES_COLORS[k.s.slot];
     g.lineWidth = 3 * u;
     line(kx, ky + textH / 2, kx + 16 * u, ky + textH / 2);
@@ -3020,7 +3020,7 @@ function drawNameChart(view = trendView) {
     line(x, P.bottom, x, P.bottom + 4 * u);
     const t = String(y);
     g.fillStyle = '#666';
-    g.fillText(t, x - g.measureText(t).width / 2, P.bottom + 6 * u);
+    g.fillText(t, x - g.measureText(t).width / 2, P.bottom + 5 * u);
   }
   // The lines, with a gap where the name has no figure (fewer than 5 that year).
   g.lineJoin = 'round';
