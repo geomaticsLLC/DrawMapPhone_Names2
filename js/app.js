@@ -1,0 +1,3529 @@
+// app.js - DrawMap Names2 in the browser: draws the Shape file layers named in DrawMap_Names2.cfg
+// (LAYER1 on top), each with its own symbol, with the same tools as DrawMapPC_Names2, the simplified
+// Windows DrawMap for first names.  Made from DrawMapWeb_Names.
+//
+// The map is a simple equirectangular view: longitude is scaled by cos(middle latitude) so one
+// degree east and one degree north have about the same length on screen.  Zoom 1 shows the whole
+// search box; each Zoom In doubles the scale.  The view center (centerLon, centerLat) is drawn at
+// the center of the map.  All map drawing is in device pixels (CSS pixels x devicePixelRatio).
+// The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
+// side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
+
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=1';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=1';
+import { geodeticDistance } from './geo.js?v=1';
+
+const MARGIN_MM = 6;
+const MAX_ZOOM = 2 ** 20;
+const MIN_ZOOM = 2 ** -10;
+const HIGHLIGHT_MS = 2000;
+const OVERSCAN = 0.5;
+const SCALEBAR_MAX_MM = 40;
+const NORTH_ARROW_MM = 13;
+const FEET_PER_MILE = 5280;
+const ZOOM_PROMPT_1 = 'Window: drag a box over the area to show (tap Window again to stop)';
+const ZOOM_PROMPT_2 = 'Window: lift your finger at the opposite corner';
+const DRAG_PROMPT = 'Drag: a finger on the map only moves it (tap Drag again to stop)';
+const ID_PROMPT = 'Tap near a symbol, or inside a polygon, to see its record (tap ID again to stop)';
+const DOUBLE_TAP_MS = 350;          // Two taps this close in time (and DOUBLE_TAP_MM in place) zoom in.
+const DOUBLE_TAP_MM = 8;
+const HELP_TEXT =
+  'Move the map: drag it with one finger.\n' +
+  'Zoom: pinch with two fingers, double-tap to zoom in, or use + and −.\n' +
+  'Full: shows the whole map again.  ◀ and ▶: the last map view, and forward again.\n' +
+  'Window: drag a box over the area to zoom to it.\n' +
+  'Drag: turns the other tools off, so a finger on the map only moves it.\n\n' +
+  'Name: type a first name (spellings joined with + are added together), choose Girls or Boys, the years and what to shade by, and tap Show.  ' +
+  'The states are shaded light to dark, with the key and the trend chart under the map.  The chart follows the state at the middle of the map until you tap a state: ' +
+  'then it holds the states you tap, up to six, and a tap on one of them takes it off.  A tap also shows the state\'s figures.  ' +
+  'Put a finger on the chart to see a year\'s figures.  Name goes back to the name and years.  Clear empties the chart, Save CSV downloads its figures, Cancel closes it, and End ends First Name.\n' +
+  'Least and Most: every name with its number of babies, the fewest or the most first, for a state (at first the one at the middle of the map) or All.  ' +
+  'Name and Count sort the list; tap again to reverse it.  Go to jumps to the first name that starts with the letters you type.  ' +
+  'Tap a name for its map and trend chart; List goes back to the list.\n' +
+  'Compare: two girls\' or two boys\' names in one chart.\n' +
+  'The years are the same everywhere.  A name given to fewer than 5 babies in a state in a year is not in the Social Security file: "fewer than 5" is not 0.\n\n' +
+  'Tools ▾:\n' +
+  '  ID: then tap a line, or inside a polygon, to see its record.  Close keeps ID on; Cancel stops it.\n' +
+  '  MapTips: with no tool on, tap a road, a river, a lake or a county for a small box with its name or figures.  MapTips lists the layers that have them: tap one to turn it off or on.  ' +
+  'The speech bubble in the legend does the same.\n' +
+  '  Bookmarks: New… saves this map view under a name; Mark Here saves it under the next number, marked on the map; tap a name to go back to it.\n' +
+  '  Layers in first order: after layers were moved in the legend.\n\n' +
+  'Legend: tap LEGEND to open it or fold it away.  Tap a layer to turn it off or on, or its arrow to fold its list.  Hold a layer and drag it up or down to change which is drawn on top.\n' +
+  'Rotate (under the north arrow): drag one finger on the map to turn it, or type the degrees.  Tap the north arrow for north up.\n' +
+  'Small streams are downloaded (16 MB) the first time you zoom in to 1" = 100,000 ft or closer.\n' +
+  'The view, bookmarks and layer choices are kept in this browser on this phone.';
+
+const $ = (id) => document.getElementById(id);
+// The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
+const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
+// When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
+const PUBLISHED = '20261222:11';
+const canvas = $('map');
+const ctx = canvas.getContext('2d');
+const ui = {
+  full: $('btnFull'), zoomIn: $('btnZoomIn'), zoomOut: $('btnZoomOut'), zoomWindow: $('btnZoomWindow'), drag: $('btnDrag'),
+  prev: $('btnPrev'), next: $('btnNext'),
+  id: $('btnId'), zoomLabel: $('zoomLabel'),
+  bookmarks: $('btnBookmarks'),
+  tools: $('btnTools'), toolsMenu: $('toolsMenu'),
+  prompt: $('prompt'), start: $('startPanel'),
+  firstName: $('btnName'), least: $('btnLeast'), most: $('btnMost'), compare: $('btnCompare'),
+  status: $('statusText'), progress: $('progress'), coords: $('coordText'),
+  rotate: $('btnRotate'), rotateDeg: $('rotateDeg'), rotateBox: $('rotateBox'),
+};
+
+// ---- Worker requests ----
+const worker = new Worker(new URL('./worker.js?v=1', import.meta.url), { type: 'module' });
+const pending = new Map();
+let nextId = 1;
+worker.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === 'progress') { ui.progress.value = m.percent; return; }
+  if (m.type === 'loaded') { settle('load', m, true); return; }
+  if (m.type === 'layerLoaded') { laterLayerLoaded(m); return; }
+  if (m.type === 'loadError') { settle('load', m, false); return; }
+  const p = pending.get(m.id);
+  if (!p) return;
+  pending.delete(m.id);
+  if (m.type.endsWith('Error')) p.reject(new Error(m.message));
+  else p.resolve(m);
+};
+worker.onerror = (e) => console.error('Worker error', e.message);
+function settle(key, m, ok) {
+  const p = pending.get(key);
+  if (!p) return;
+  pending.delete(key);
+  if (ok) p.resolve(m); else p.reject(new Error(m.message));
+}
+function request(type, payload, key) {
+  const id = key || nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    worker.postMessage({ ...payload, type, id });
+  });
+}
+
+// ---- State ----
+let cfg = null;             // Parsed configuration (with the files found for each layer).
+let data = null;            // {searchBox, layers: [{isLine, featureCount, ...}], elapsedMs} once loaded.
+let background = [255, 255, 255];
+let zoomFactor = 1;
+let centerLon = 0, centerLat = 0;
+// <Prev / Next>: every view shown (zoom, window, wheel, pan, drag, Full Extent, Find) is kept;
+// <Prev steps back through them and Next> forward again.  A new view after <Prev drops the
+// views ahead of it, as a browser's Back/Forward do.
+const MAX_VIEWS = 100;
+let viewHistory = [], viewIndex = -1, navigating = false;
+let cosLat = 1, mapScale = 0, offsetX = 0, offsetY = 0;     // screenX = offsetX + (lon - box.minX) * cosLat * mapScale
+let dpr = 1, W = 0, H = 0;                                // Device pixel ratio and map size (device pixels).
+// Rotate: the map is turned this many degrees clockwise about the middle of the map (0 = north up).
+// Everything on the map is drawn north up (the "map frame") and then turned; taps are turned back.
+let rotation = 0;
+let rotateMode = false;                // Rotate is on: a drag on the map turns it.
+let rotating = null;                  // A rotate drag: {a0 (pointer angle at the start), r0 (rotation then)}.
+let northArrowBox = null;             // The north arrow's box on the screen: a click puts north back up.
+
+let mapImage = null, mapImageView = null;                 // ImageBitmap and the view it was drawn for.
+let renderBusy = false, renderingView = null, failedView = null;
+
+let idMode = false, idBusy = false;
+let dragMode = false;
+let shapesVersion = 0;                                    // Raised when a layer read after the map was shown arrives.
+let labelsVersion = 0;                                    // Raised when a layer's label texts arrive.
+let nameVersion = 0;                                      // Raised when First Name shades the states again (or stops).
+let loadStatus = '';                                      // Status bar text after loading.
+let zoomWindowMode = false, zoomCornerSet = false, zoomCorner = null, zoomMouse = { x: 0, y: 0 };
+let bookmarkKey = '';                 // localStorage key of the open data folder's bookmarks (see Bookmarks).
+// Layers on and off: a check box in front of each legend row.  A click on the row turns its layer
+// off (not drawn, not found by ID) or on again.  The choice is kept in this browser, like the
+// bookmarks, for each data folder (by Shape file name), so it lasts from one visit to the next.
+let layersKey = '';                   // localStorage key of the open data folder's layer settings.
+// Last view: the map area on the screen is kept in this browser for each data folder (saved a
+// moment after each change, and when the page is closed or hidden) and shown again at the next
+// visit, if it overlaps the map frame.  Full Extent shows the whole frame.
+let lastViewKey = '';
+let lastViewSaved = '', lastViewTimer = 0;
+let layerVisible = [];                // One per layer, LAYER1 first.
+let legendRows = [];                  // Per layer, LAYER1 first: its legend rows on the canvas {x, y, w, h} (null: not shown; for clicks).
+/** A phone: too small for a list beside the map. */
+function smallScreen() { return Math.min(innerWidth, innerHeight) < 600; }
+let legendFolded = (() => { try { const s = localStorage.getItem('drawmap.legendFolded'); return s ? s === '1' : smallScreen(); } catch { return smallScreen(); } })();   // Hide the legend: only its title row shows (at first on a phone, where it would cover the map).
+let legendFoldRects = [];              // Per layer: where its fold arrow is pressed {x, y, w, h}, or null (see foldLegendLayer).
+let foldedLayers = {};                 // Layers folded to their name in the legend: {shape file name: true}.
+let foldedKey = '';                    // localStorage key of the open data folder's folded layers.
+let legendTitleRect = null;            // The legend's title row {x, y, w, h}: a click folds or opens the legend.
+let legendClick = -1;                 // Legend row the finger went down on (-2: the title row), or -1.
+let foldClick = -1;                   // Legend fold arrow (a layer's) the finger went down on, or -1.
+let tipClick = -1;                    // Legend MapTip bubble the finger went down on, or -1.
+let arrowTap = false;                 // The finger went down on the north arrow.
+
+let layerOrder = null;          // Drawing order, bottom first: cfg.drawOrder, or as dragged in the legend.
+let layerOrderKey = '';         // localStorage key of the open data folder's layer order.
+let legendDrag = null;          // While a legend row is held: { k, y0, active, slot }.
+let highlight = null, highlightTimer = 0;
+let dragging = false, dragStart = { x: 0, y: 0 }, dragOffset = { x: 0, y: 0 }, dragMoved = false, lastDragMoved = false;
+let wheelDelta = 0;
+const touches = new Map();          // Fingers (pointers) on the map: pointerId -> position.
+let pinch = null;                   // Two fingers down: {d0, z0, ll0} (start distance, zoom, Lat/Lon under the midpoint).
+let pinchEnded = false;             // Ignore the last finger after a pinch until all fingers are up.
+let lastTap = null;                 // {t, x, y} of the last tap, for double-tap.
+let nameTapTimer = 0;               // First Name: a tap on a state waits for this, in case it is a double-tap.
+let dragSlop = 3;                   // Device pixels a pointer may move before a tap becomes a drag.
+
+// ======================================================================================
+// Opening a folder and loading the layers
+async function openFolder(folder) {
+  let entries;
+  try {
+    entries = await folder.entries();
+  } catch (err) {
+    showMessage('DrawMap', 'The folder cannot be read: ' + err.message);
+    return;
+  }
+  // The configuration file: any .cfg file, or a .txt file whose name starts with "DrawMap" (some
+  // browsers do not show .cfg files to web pages).  DrawMap_Names2.cfg/.txt come first.
+  const cfgs = entries.filter((e) => e.kind === 'file' && (/\.cfg$/i.test(e.name) || /^drawmap.*\.txt$/i.test(e.name)))
+    .map((e) => e.name);
+  const stem = CONFIG_FILE_NAME.replace(/\.cfg$/i, '').toLowerCase();
+  let name = cfgs.find((n) => n.toLowerCase() === stem + '.cfg') || cfgs.find((n) => n.toLowerCase() === stem + '.txt');
+  if (!name && cfgs.length === 1) name = cfgs[0];
+  if (!name && cfgs.length > 1) name = await chooseConfig(cfgs);
+  if (!name) {
+    if (cfgs.length === 0) {
+      // Say what the browser listed (counts and file types only), to tell a browser that hides
+      // files apart from a wrong folder.
+      const files = entries.filter((e) => e.kind === 'file');
+      const types = new Map();
+      for (const f of files) {
+        const dot = f.name.lastIndexOf('.');
+        const ext = dot > 0 ? f.name.substring(dot).toLowerCase() : '(none)';
+        types.set(ext, (types.get(ext) || 0) + 1);
+      }
+      const typeList = [...types].sort((a, b) => a[0].localeCompare(b[0])).map(([e, n]) => `${e} ${n}`).join(', ');
+      showMessage('DrawMap - configuration',
+        `${CONFIG_FILE_NAME} was not found in the folder "${folder.name}".\n\n` +
+        'Put the configuration file in the folder that holds the Shape files (or in a folder above them) and open that folder.  ' +
+        'If it is there, rename it DrawMap_Names2.txt: some browsers do not show .cfg files to web pages.\n\n' +
+        `The browser listed ${files.length} files and ${entries.length - files.length} folders there` +
+        (typeList ? ` (file types: ${typeList})` : '') + `; read with: ${folder.mode || 'unknown'}; ` +
+        `browser: ${browserName()}.`);
+    }
+    return;
+  }
+
+  setStatus(`Reading ${name}...`);
+  const c = parseConfig(await readText(await folder.file(name)));
+  const cache = new Map();
+  for (const lc of c.layers) {
+    const fileName = lc.shapePath.split(/[\\/]/).pop();
+    lc.displayName = `${lc.name} (${fileName})`;
+    if (!/\.shp$/i.test(lc.shapePath)) continue;
+    const found = await findShapeFile(folder, lc.shapePath, cache);
+    if (!found) {
+      c.errors.push(`${lc.name} file not found: ${lc.shapePath} (looked for ${fileName} in the folder "${folder.name}" and its subfolders).`);
+    } else {
+      lc.files = found;
+    }
+  }
+  // LAYERn_NAMES_FILE (First Name): found by name, like the layers.
+  for (const lc of c.layers) {
+    if (!lc.namesFile) continue;
+    const s = await findShapeFile(folder, lc.namesFile, cache);
+    if (!s) c.errors.push(`${lc.name}_NAMES_FILE was not found: ${lc.namesFile} (looked for ${lc.namesFile.split(/[\\/]/).pop()} in the folder "${folder.name}" and its subfolders).`);
+    else lc.namesDesc = s.shp;
+  }
+  if (c.errors.length > 0) {
+    setStatus('Configuration problems - see message.');
+    showMessage('DrawMap - configuration', `Problems in ${folder.name}/${name}:\n` + c.errors.map((s) => '  - ' + s).join('\n'));
+    return;
+  }
+  document.title = 'DrawMap Phone Names2';
+  bookmarkKey = 'drawmap.bookmarks:' + folder.name;   // Each data folder keeps its own bookmarks.
+  loadMarks();
+  layersKey = 'drawmap.layers:' + folder.name;
+  foldedKey = 'drawmap.legendLayers:' + folder.name;
+  foldedLayers = readFoldedLayers();
+  layerOrderKey = 'drawmap.layerOrder:' + folder.name;
+  layerOrder = null;
+  mapTipsKey = 'drawmap.maptips:' + folder.name;
+  lastViewKey = 'drawmap.lastview:' + folder.name;
+  await loadLayers(c);
+}
+
+async function loadLayers(c) {
+  resetMap();
+  cfg = c;
+  background = c.background;
+  ui.start.hidden = true;
+  setStatus('Loading...');
+  ui.progress.value = 0;
+  ui.progress.hidden = false;
+  invalidate();
+  let res;
+  try {
+    res = await request('load', {
+      searchBox: c.useWholeFiles ? null : c.searchBox,
+      layers: c.layers.map((lc, k) => ({
+        later: isLaterLayer(c, k),          // Read when the map first shows it: see askLaterLayers.
+        name: lc.name, displayName: lc.displayName, files: lc.files,
+        symbolType: lc.symbolType, symbolTypeGiven: lc.symbolTypeGiven, fill: lc.fill,
+        colorField: lc.colorField, colorRanges: lc.colorRanges, colorByValue: lc.colorByValue, indexEvery: lc.indexEvery, colorFieldKey: lc.colorFieldKey, highlight: lc.highlight,
+      })),
+    }, 'load');
+  } catch (err) {
+    ui.progress.hidden = true;
+    setStatus('Error - see message.');
+    showMessage('DrawMap', err.message);
+    return;
+  }
+  ui.progress.hidden = true;
+  // data.searchBox (used for the view from here on) is the map frame: the extent plus 10%.
+  data = { ...res, extent: res.searchBox, searchBox: res.frameBox };
+  data.layers.forEach((l, k) => { l.pending = isLaterLayer(c, k); });
+  showLoadStatus();
+  loadLayerVisibility();
+  setupMapTips();                   // MapTips: the switches and Tools > MapTips.
+  setupNames();                     // First Name (LAYERn_NAMES_FILE).
+  showFullExtent();
+  restoreLastView();
+  loadLabels();
+}
+
+/** Ask for the layers not read yet that the map now shows (checked, and zoomed in far enough): on a phone they are not
+ *  downloaded before (the US small streams are 16 MB). */
+function askLaterLayers() {
+  data.layers.forEach((l, k) => {
+    if (!l.pending || l.asked || !isLayerDrawn(k)) return;
+    l.asked = true;
+    worker.postMessage({ type: 'readLater', layerIndex: k });
+    showLoadStatus();
+  });
+}
+
+/** A layer drawn only when zoomed in (LAYERn_MAX_SCALE) is not read with the others, so the map comes up sooner. */
+function isLaterLayer(c, k) {
+  const lc = c.layers[k];
+  return !c.useWholeFiles && lc.maxScale > 0 && !lc.labelFields.length && !lc.namesFile;
+}
+
+/** The layers' counts in the status bar. */
+function showLoadStatus() {
+  const box = data.extent;
+  const counts = data.layers.map((l, k) =>
+    `${cfg.layers[k].name}: ${l.failed ? 'not read' : l.pending ? (l.asked ? 'loading...' : 'not read yet') : `${l.featureCount.toLocaleString()} ${l.isLine ? 'lines' : 'points'}`}`).join(';  ');
+  loadStatus = `${counts}   Lat ${box.minY.toFixed(6)} to ${box.maxY.toFixed(6)}, Lon ${box.minX.toFixed(6)} to ${box.maxX.toFixed(6)}  ` +
+    `(${(data.elapsedMs / 1000).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s)` +
+    (cfg.useWholeFiles ? '  - whole Shape files' : '');
+  setStatus(loadStatus);
+}
+
+/** A layer read after the map was shown has arrived (or could not be read). */
+function laterLayerLoaded(m) {
+  if (!data) return;
+  const shown = ui.status.textContent === loadStatus;     // Do not replace another message.
+  if (m.message) {
+    Object.assign(data.layers[m.layerIndex], { pending: false, failed: true });
+    showMessage('DrawMap', m.message);
+  } else {
+    data.layers[m.layerIndex] = m.layer;
+    shapesVersion++;
+    invalidate();
+  }
+  const other = ui.status.textContent;
+  showLoadStatus();
+  if (!shown) setStatus(other);
+}
+
+function resetMap() {
+  resetNames();
+  closeToolsMenu();
+  closeToolWin();
+  setIdMode(false);
+  setZoomWindowMode(false);
+  setDragMode(false);
+  setRotateMode(false);
+  rotation = 0;
+  data = null;
+  highlight = null;
+  if (mapImage) mapImage.close();
+  mapImage = null;
+  mapImageView = null;
+  failedView = null;
+  viewHistory = [];
+  viewIndex = -1;
+  setZoom(1);
+}
+
+function browserName() {
+  const ua = navigator.userAgent;
+  const m = ua.match(/Edg\/[\d.]+/) || ua.match(/Firefox\/[\d.]+/) || ua.match(/Chrome\/[\d.]+/) || ua.match(/Version\/[\d.]+.*Safari/);
+  return m ? m[0].replace('Edg/', 'Edge/') : 'unknown';
+}
+
+function chooseConfig(names) {
+  const dlg = $('cfgDlg'), sel = $('cfgSelect');
+  sel.innerHTML = '';
+  for (const n of names) sel.add(new Option(n, n));
+  sel.selectedIndex = 0;
+  return new Promise((resolve) => {
+    dlg.onclose = () => resolve(dlg.returnValue === 'ok' ? sel.value : null);
+    sel.ondblclick = () => dlg.close('ok');
+    dlg.returnValue = '';
+    dlg.showModal();
+  });
+}
+
+// ======================================================================================
+// View
+function showFullExtent() {
+  if (!data) return;
+  const box = data.searchBox;
+  centerLon = (box.minX + box.maxX) / 2;
+  centerLat = (box.minY + box.maxY) / 2;
+  setZoom(1);
+}
+
+/** Add the current view to the <Prev/Next> list (unless it is the view already there). */
+function recordView() {
+  if (!data || navigating) return;
+  const cur = viewHistory[viewIndex];
+  if (cur && cur.zoom === zoomFactor && cur.lon === centerLon && cur.lat === centerLat) return;
+  viewHistory.splice(viewIndex + 1);
+  viewHistory.push({ zoom: zoomFactor, lon: centerLon, lat: centerLat });
+  if (viewHistory.length > MAX_VIEWS) viewHistory.shift();
+  viewIndex = viewHistory.length - 1;
+  updateHistoryButtons();
+}
+
+function updateHistoryButtons() {
+  ui.prev.disabled = !(data && viewIndex > 0);
+  ui.next.disabled = !(data && viewIndex < viewHistory.length - 1);
+}
+
+/** <Prev (step -1) or Next> (step +1). */
+function stepView(step) {
+  const i = viewIndex + step;
+  if (!data || i < 0 || i >= viewHistory.length) return;
+  viewIndex = i;
+  const v = viewHistory[i];
+  centerLon = v.lon;
+  centerLat = v.lat;
+  navigating = true;
+  setZoom(v.zoom);
+  navigating = false;
+}
+
+function setZoom(z) {
+  zoomFactor = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+  const loaded = !!data;
+  ui.zoomIn.disabled = !(loaded && zoomFactor < MAX_ZOOM);
+  ui.zoomOut.disabled = !(loaded && zoomFactor > MIN_ZOOM);
+  for (const b of [ui.full, ui.zoomWindow, ui.drag, ui.id, ui.bookmarks, $('btnOrder')]) b.disabled = !loaded;
+  for (const b of [ui.firstName, ui.least, ui.most, ui.compare]) b.disabled = !loaded || nameLayer < 0;   // They need LAYERn_NAMES_FILE.
+  recordView();
+  updateHistoryButtons();
+  if (loaded) computeTransform(W, H);
+  ui.zoomLabel.textContent = loaded ? zoomText() : '';
+  invalidate();
+}
+
+/** The scale box text, for example 1" = 50 ft: the map scale in ground feet to one inch of screen,
+ *  measured like LABEL_SCALE, MIN_SCALE and MAX_SCALE. Needs mapScale for the current view. */
+function zoomText() {
+  const fpi = currentFeetPerInch();
+  return isFinite(fpi) ? `1" = ${scaleFeetText(fpi)} ft` : '';
+}
+
+/** Feet rounded for the zoom box: 3 significant digits from 100 ft up, whole feet from 10, one decimal below. */
+function scaleFeetText(feet) {
+  if (feet >= 100) {
+    const p = 10 ** (Math.floor(Math.log10(feet)) - 2);
+    return (Math.round(feet / p) * p).toLocaleString('en-US');
+  }
+  return feet >= 10 ? String(Math.round(feet)) : feet.toFixed(1);
+}
+
+function marginPx() { return MARGIN_MM * 96 * dpr / 25.4; }
+
+function computeTransform(width, height) {
+  const box = data.searchBox;
+  cosLat = Math.cos((box.minY + box.maxY) / 2 * Math.PI / 180);
+  if (cosLat < 0.01) cosLat = 0.01;
+  const m = marginPx();
+  const w = Math.max(1, width - 2 * m), h = Math.max(1, height - 2 * m);
+  mapScale = Math.min(w / ((box.maxX - box.minX) * cosLat), h / (box.maxY - box.minY)) * zoomFactor;
+  offsetX = width / 2 - (centerLon - box.minX) * cosLat * mapScale;
+  offsetY = height / 2 - (box.maxY - centerLat) * mapScale;
+}
+
+/** The current transform as a view, extended by margin pixels on every side and moved by shift. */
+function currentView(margin, shift) {
+  const box = data.searchBox;
+  const kx = cosLat * mapScale;
+  return {
+    kx, ky: mapScale,
+    ox: offsetX - box.minX * kx + margin + shift.x,
+    oy: offsetY + box.maxY * mapScale + margin + shift.y,
+    width: W + 2 * margin, height: H + 2 * margin, dpr, vis: layerVisible.map((v) => (v ? 1 : 0)).join(''), labels: labelsVersion, shapes: shapesVersion, names: nameVersion,
+    rot: rotation,                       // Street labels are kept upright on the turned map.
+  };
+}
+
+function sameView(a, b) {
+  return a && b && a.ox === b.ox && a.oy === b.oy && a.kx === b.kx && a.ky === b.ky &&
+    a.width === b.width && a.height === b.height && a.dpr === b.dpr && a.vis === b.vis && a.labels === b.labels && a.shapes === b.shapes && a.names === b.names && a.rot === b.rot;
+}
+
+function targetView() {
+  computeTransform(W, H);
+  return currentView(Math.round(Math.max(W, H) * OVERSCAN), { x: 0, y: 0 });
+}
+
+function toScreen(lon, lat) {
+  const box = data.searchBox;
+  return { x: offsetX + (lon - box.minX) * cosLat * mapScale, y: offsetY + (box.maxY - lat) * mapScale };
+}
+
+function screenToLatLon(p) {
+  const box = data.searchBox;
+  return { lon: box.minX + (p.x - offsetX) / (cosLat * mapScale), lat: box.maxY - (p.y - offsetY) / mapScale };
+}
+
+/** Symbol size (or line width for LINE layers) in device pixels. */
+function dotPixels(k) {
+  const lc = cfg.layers[k];
+  const isLine = data ? data.layers[k].isLine : lc.symbolType === 'LINE';
+  return Math.max(isLine ? 1 : 2, lc.symbolSizeMm * 96 * dpr / 25.4);
+}
+
+/** Width in pixels of a LAYERn_HIGHLIGHT band (HIGHLIGHT_SIZE_MM; 0 = no highlight). */
+function highlightPixels(lc) {
+  return lc.highlight && lc.highlight.length ? Math.max(2, lc.highlightSizeMm * 96 * dpr / 25.4) : 0;
+}
+
+/** The layers in legend order, top row first: LAYER_ORDER_BOTTOM_TO_TOP the other way round (default LAYER1 first). */
+function legendOrder() {
+  return [...currentDrawOrder()].reverse();
+}
+
+function symbolsForWorker() {
+  // rank: the layer's place in LAYER_ORDER_BOTTOM_TO_TOP (0 is drawn first, at the bottom).
+  return cfg.layers.map((lc, k) => ({ featFill: namesOn && k === nameLayer ? nameFill : null, rank: currentDrawOrder().indexOf(k), sizePx: dotPixels(k), hlPx: highlightPixels(lc), hlOpacity: lc.highlightOpacity, classPx: lc.colorRanges.map((g) => (g.sizeMm > 0 ? Math.max(1, g.sizeMm * 96 * dpr / 25.4) : 0)), color: lc.color, fill: lc.fill, fillOpacity: lc.fillOpacity, hidden: !isLayerDrawn(k),
+    label: lc.labelFields.length ? { scale: lc.labelScale, dpi: 96 * dpr, onLine: !!lc.labelOnLine, indexOnly: !!lc.labelIndexOnly } : null }));
+}
+
+/** Labels (LAYERn_LABEL_FIELDS): the worker reads each layer's texts once; the map is then redrawn. */
+async function loadLabels() {
+  const loadedData = data;
+  for (let k = 0; k < cfg.layers.length; k++) {
+    const lc = cfg.layers[k];
+    if (!lc.labelFields.length || !data.layers[k].isLine) continue;
+    try {
+      await request('labelBuild', { layerIndex: k, fields: lc.labelFields });
+    } catch (err) {
+      if (data === loadedData) showMessage('Labels', err.message);
+      continue;
+    }
+    if (data !== loadedData) return;               // Another folder was opened meanwhile.
+    labelsVersion++;
+    invalidate();
+  }
+}
+
+// ======================================================================================
+// Painting
+let paintQueued = false;
+function invalidate() {
+  if (!paintQueued) {
+    paintQueued = true;
+    requestAnimationFrame(paint);
+  }
+}
+
+function fitCanvas() {
+  const r = canvas.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (w !== canvas.width || h !== canvas.height) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  W = w;
+  H = h;
+}
+
+function paint() {
+  paintQueued = false;
+  fitCanvas();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = cssColor(background);
+  ctx.fillRect(0, 0, W, H);
+  if (!data || W < 2 || H < 2) return;
+
+  // Start a new background drawing if the view has changed (not while dragging: the overscan
+  // margin is shown meanwhile, and the map is redrawn when the button is released).
+  const target = targetView();
+  askLaterLayers();
+  const zt = zoomText();             // The scale also changes when the window is resized.
+  if (ui.zoomLabel.textContent !== zt) ui.zoomLabel.textContent = zt;
+  if (!dragging && !pinch && !rotating && (!mapImage || !sameView(mapImageView, target)) && !(renderBusy && sameView(renderingView, target)) &&
+      !sameView(failedView, target)) {
+    startRender(target);
+  }
+  ctx.save();
+  turnContext();              // The map and everything on it turn with Rotate; the legend, scale bar and north arrow do not.
+  if (mapImage) drawMapImage();
+  if (highlight) drawHighlight();
+  drawMarks();                // Bookmarks > Mark Here.
+  drawNameStates();           // First Name: the states in the trend chart.
+  drawZoomWindow();
+  ctx.restore();
+  if (!dragging) scheduleSaveLastView();
+  if (nameChartFollows && !pinch) followMapCenter();   // First Name: the trend chart shows the state at the center.
+  const R = furnitureRect();
+  const legendRight = drawLegend(R);
+  drawScaleBar(scaleBarRect(R, legendRight), legendRight);
+  drawNorthArrow(R);
+  drawMapTip();               // MapTips: on top of everything, upright.
+}
+
+/** Where the legend, scale bar and north arrow go: in the corners of the map area, not of the map frame, which is small on a phone. */
+function furnitureRect() {
+  if (rotation) {             // The turned frame is not a rectangle on the screen; below the prompt, so it does not hide the north arrow.
+    const top = ui.prompt.hidden ? 0 : Math.min(H / 2, (ui.prompt.offsetTop + ui.prompt.offsetHeight + 4) * dpr);
+    return { left: 0, top, right: W, bottom: H };
+  }
+  return { left: 0, top: 0, right: W, bottom: H };
+}
+
+/** R made narrower so the scale bar stays left of the zoom box when they are at the same height;
+ *  when that leaves too little room right of the legend (legendRight), R ends above the zoom box instead. */
+function scaleBarRect(R, legendRight = 0) {
+  const el = ui.zoomLabel;
+  if (!el.textContent || !el.offsetWidth) return R;
+  const left = el.offsetLeft * dpr, top = el.offsetTop * dpr, gap = 4 * dpr;
+  if (R.bottom <= top - gap || R.right <= left) return R;
+  const right = Math.max(R.left + 1, left - gap);
+  if (right - Math.max(R.left, legendRight) < SCALEBAR_ROOM_MM * 96 * dpr / 25.4) return { ...R, bottom: Math.max(R.top + 1, top - gap) };
+  return { ...R, right };
+}
+const SCALEBAR_ROOM_MM = 45;   // Room the scale bar needs beside the zoom box (its longest bar is SCALEBAR_MAX_MM).
+
+function startRender(v) {
+  if (renderBusy) return;
+  renderBusy = true;
+  renderingView = v;
+  request('render', { view: v, symbols: symbolsForWorker(), background }).then((res) => {
+    renderBusy = false;
+    if (!data) { res.bitmap.close(); return; }
+    if (mapImage) mapImage.close();
+    mapImage = res.bitmap;
+    mapImageView = v;
+    invalidate();
+  }, (err) => {
+    renderBusy = false;
+    failedView = v;
+    ui.coords.textContent = 'Drawing error: ' + err.message;
+  });
+}
+
+/** mapImage where it belongs in the current view (moved by the drag; scaled as a preview). */
+function drawMapImage() {
+  const img = mapImageView;
+  const cur = currentView(0, dragOffset);
+  const sx = cur.kx / img.kx, sy = cur.ky / img.ky;
+  const dx = cur.ox - img.ox * sx, dy = cur.oy - img.oy * sy;
+  if (Math.abs(sx - 1) < 1e-6 && Math.abs(sy - 1) < 1e-6) {
+    ctx.drawImage(mapImage, Math.round(dx), Math.round(dy));
+  } else {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(mapImage, dx, dy, img.width * sx, img.height * sy);
+    ctx.imageSmoothingEnabled = true;
+  }
+}
+
+function drawSymbol(c, shape, x, y, size) {
+  const h = size / 2;
+  c.beginPath();
+  switch (shape) {
+    case 'SQUARE': c.fillRect(x - h, y - h, size, size); return;
+    case 'TRIANGLE': c.moveTo(x, y - h); c.lineTo(x + h, y + h); c.lineTo(x - h, y + h); c.closePath(); c.fill(); return;
+    case 'DIAMOND': c.moveTo(x, y - h); c.lineTo(x + h, y); c.lineTo(x, y + h); c.lineTo(x - h, y); c.closePath(); c.fill(); return;
+    case 'CROSS':
+      c.lineWidth = Math.max(2, size / 5);
+      c.moveTo(x - h, y); c.lineTo(x + h, y); c.moveTo(x, y - h); c.lineTo(x, y + h); c.stroke(); return;
+    case 'STAR':                           // Five points, one straight up; the inner corners are at 0.4 of the radius.
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 ? h * 0.4 : h, a = (i * 36 - 90) * Math.PI / 180;
+        c.lineTo(x + r * Math.cos(a), y + r * Math.sin(a));
+      }
+      c.closePath(); c.fill(); return;
+    default: c.ellipse(x, y, h, h, 0, 0, 2 * Math.PI); c.fill();
+  }
+}
+
+/** The selected feature in yellow: a point symbol with a dark ring, or the whole line, wider. */
+function drawHighlight() {
+  const size = dotPixels(highlight.layerIndex);
+  if (highlight.parts) {
+    const v = currentView(0, dragOffset);
+    const w = Math.max(4, size + 3);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (const [color, width] of [['rgb(105,105,105)', w + 2], ['rgb(255,255,0)', w]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (const part of highlight.parts) {
+        for (let i = 0; i < part.length; i += 2) {
+          const x = v.ox + part[i] * v.kx, y = v.oy - part[i + 1] * v.ky;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  } else {
+    const s = toScreen(highlight.lon, highlight.lat);
+    s.x += dragOffset.x;
+    s.y += dragOffset.y;
+    ctx.fillStyle = 'rgb(255,255,0)';
+    ctx.strokeStyle = 'rgb(255,255,0)';
+    drawSymbol(ctx, data.layers[highlight.layerIndex].symbolType, s.x, s.y, size);
+    const ring = size * 0.75 + 2;
+    ctx.strokeStyle = 'rgb(105,105,105)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y, ring, ring, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+}
+
+function drawZoomWindow() {
+  if (!zoomWindowMode || !zoomCornerSet) return;
+  const a = toScreen(zoomCorner.lon, zoomCorner.lat);
+  const x = Math.min(a.x, zoomMouse.x), y = Math.min(a.y, zoomMouse.y);
+  const w = Math.abs(a.x - zoomMouse.x), h = Math.abs(a.y - zoomMouse.y);
+  ctx.fillStyle = 'rgba(65,105,225,0.16)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgb(65,105,225)';
+  ctx.lineWidth = dpr;
+  ctx.setLineDash([3 * dpr, 1 * dpr]);
+  ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+  ctx.setLineDash([]);
+}
+
+function uiFont(scale = 1, bold = false) {
+  return `${bold ? 'bold ' : ''}${12 * scale * dpr}px "Segoe UI", system-ui, sans-serif`;
+}
+
+/** Ground distance of one screen pixel, east-west along the view center latitude. */
+function metersPerPixel() {
+  if (mapScale <= 0) return 0;
+  const degPerPixel = 1 / (cosLat * mapScale);
+  const pixels = Math.max(1, Math.min(100, 1 / degPerPixel));       // Keep the test line <= 1 degree.
+  const lat = Math.max(-89, Math.min(89, centerLat));
+  return geodeticDistance(lat, centerLon, lat, centerLon + pixels * degPerPixel) / pixels;
+}
+
+function niceNumber(max) {
+  if (max <= 0) return 0;
+  const p = 10 ** Math.floor(Math.log10(max));
+  for (const m of [5, 2, 1]) if (m * p <= max) return m * p;
+  return p;
+}
+
+/**
+ * Scale bar centered at the bottom of R: 4 black/white segments in feet (under 1 mile) or miles.
+ * It moves right if it would overlap the legend (minLeft = the legend's right edge).
+ */
+function drawScaleBar(R, minLeft = 0) {
+  const mpp = metersPerPixel();
+  if (!(mpp > 0)) return;
+  const pxPerMm = 96 * dpr / 25.4;
+  const margin = 2 * pxPerMm;
+  ctx.font = uiFont();
+  const minX = minLeft > 0 ? minLeft + 3 * pxPerMm + ctx.measureText('0').width / 2 + 4 * dpr : 0;
+  // Shorter than SCALEBAR_MAX_MM if R has less room (keeping space for the end label).
+  const room = R.right - margin - 4 * dpr - ctx.measureText('000 miles').width / 2 - Math.max(minX, R.left + margin);
+  const maxPx = Math.max(10 * dpr, Math.min(SCALEBAR_MAX_MM * pxPerMm, room));
+  const maxFeet = maxPx * mpp / 0.3048;
+  let length, unit, feet;
+  if (maxFeet < FEET_PER_MILE) {
+    length = niceNumber(maxFeet); unit = 'ft'; feet = length;
+  } else {
+    length = niceNumber(maxFeet / FEET_PER_MILE); unit = length === 1 ? 'mile' : 'miles'; feet = length * FEET_PER_MILE;
+  }
+  if (length <= 0) return;
+  const barW = feet * 0.3048 / mpp, barH = 1.6 * pxPerMm;
+  const label = `${length.toLocaleString(undefined, { maximumFractionDigits: 3 })} ${unit}`;
+  ctx.textBaseline = 'top';
+  const textH = 15 * dpr;
+  const labelW = ctx.measureText(label).width;
+  const maxLeft = R.right - margin - 4 * dpr - labelW / 2 - barW;
+  const x = Math.round(Math.min(Math.max((R.left + R.right - barW) / 2, minX), Math.max(minX, maxLeft)));
+  const y = Math.round(R.bottom - margin - barH);
+  ctx.fillStyle = 'rgba(255,255,255,0.784)';
+  ctx.fillRect(x - 4 * dpr, y - textH - 4 * dpr, barW + labelW / 2 + 8 * dpr, textH + barH + 8 * dpr);
+  const segW = barW / 4;
+  for (let k = 0; k < 4; k++) {
+    ctx.fillStyle = k % 2 === 0 ? '#000' : '#fff';
+    ctx.fillRect(x + k * segW, y, segW, barH);
+  }
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, Math.round(barW), Math.round(barH));
+  ctx.fillStyle = '#000';
+  ctx.fillText('0', x - ctx.measureText('0').width / 2, y - textH);
+  ctx.fillText(label, x + barW - labelW / 2, y - textH);
+}
+
+/** True north arrow at the upper right of R (meridians are vertical, so north is straight up). */
+function drawNorthArrow(R) {
+  const pxPerMm = 96 * dpr / 25.4;
+  const h = NORTH_ARROW_MM * pxPerMm, w = h * 0.5, margin = 2 * pxPerMm;
+  ctx.font = uiFont(1.3, true);
+  ctx.textBaseline = 'top';
+  const nW = ctx.measureText('N').width, nH = 20 * dpr;
+  let cx = R.right - margin - Math.max(w, nW) / 2;
+  const nTop = R.top + margin;
+  const top = nTop + nH;
+  let bw = Math.max(w, nW) + 8 * dpr, bh = nH + h + 8 * dpr, bx = cx - bw / 2, by = nTop - 4 * dpr;
+  if (rotation) { cx -= (bh - bw) / 2; bx = cx - bh / 2; bw = bh; }   // Turned: a square box (same right edge), so the arrow fits at any angle.
+  ctx.fillStyle = 'rgba(255,255,255,0.784)';
+  ctx.fillRect(bx, by, bw, bh);
+  northArrowBox = { left: bx, top: by, right: bx + bw, bottom: by + bh };
+  placeRotateBox();
+  ctx.save();
+  if (rotation) {
+    const mx = bx + bw / 2, my = by + bh / 2;
+    ctx.translate(mx, my);
+    ctx.rotate(rotation * Math.PI / 180);
+    ctx.translate(-mx, -my);
+  }
+  const tip = [cx, top], notch = [cx, top + h * 0.75], left = [cx - w / 2, top + h], right = [cx + w / 2, top + h];
+  const poly = (pts, fill) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  poly([tip, left, notch], '#000');
+  poly([tip, notch, right], '#fff');
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  ctx.lineJoin = 'miter';
+  ctx.beginPath();
+  [tip, left, notch, right].forEach((p, i) => (i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = '#000';
+  ctx.fillText('N', cx - nW / 2, nTop);
+  ctx.restore();
+}
+
+/**
+ * Legend at the lower left of R: the title LEGEND, then one row per layer (LAYER1 first) with a check
+ * box (checked = the layer is drawn; a click on the row turns it off or on), its symbol, in its color and size, and the Shape file name.  Point layers show their symbol, line
+ * layers a line, polygon layers an outlined square.  A layer with COLOR_FIELD has its name and field, then
+ * a row for each range or value.  Returns the legend's right edge (0 if none).
+ */
+/** The legend's fold arrow: pointing down while the legend is open, right while it is folded. */
+function drawFoldArrow(x, cy, w, folded) {
+  ctx.save();
+  ctx.fillStyle = '#555';
+  ctx.beginPath();
+  if (folded) { ctx.moveTo(x + w * 0.2, cy - w / 2); ctx.lineTo(x + w, cy); ctx.lineTo(x + w * 0.2, cy + w / 2); }
+  else { ctx.moveTo(x, cy - w * 0.35); ctx.lineTo(x + w, cy - w * 0.35); ctx.lineTo(x + w / 2, cy + w * 0.45); }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Whether canvas position p is on the legend's title row. */
+function onLegendTitle(p) {
+  const r = legendTitleRect;
+  return !!r && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+}
+
+/** The folded layers of this data folder: {shape file name: true}. */
+function readFoldedLayers() {
+  try {
+    const s = JSON.parse(localStorage.getItem(foldedKey) || '{}');
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+  } catch {
+    return {};                          // Every list open.
+  }
+}
+
+/** Whether only the name of layer k shows in the legend. */
+function isLegendLayerFolded(k) {
+  return foldedLayers[layerKey(cfg.layers[k])] === true;
+}
+
+/** Fold layer k's legend list to its name, or open it again (the layer stays on the map); remembered in this browser. */
+function foldLegendLayer(k, folded) {
+  const key = layerKey(cfg.layers[k]);
+  if (folded) foldedLayers[key] = true; else delete foldedLayers[key];
+  try { localStorage.setItem(foldedKey, JSON.stringify(foldedLayers)); } catch { /* Not saved: it still works now. */ }
+  hideMapTip();
+  setStatus(`${layerTitle(k)} ${folded ? 'folded in the legend; it is still on the map.' : 'opened in the legend.'}`);
+  invalidate();
+}
+
+/** The layer whose legend fold arrow is at canvas position p, or -1. */
+function legendFoldAt(p) {
+  return legendFoldRects.findIndex((r) => r && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
+}
+
+/** Fold the legend away to its title row, or open it again; remembered in this browser. */
+function setLegendFolded(folded) {
+  legendFolded = folded;
+  try { localStorage.setItem('drawmap.legendFolded', folded ? '1' : '0'); } catch { /* Not saved: it still works now. */ }
+  hideMapTip();
+  setStatus(folded ? 'Legend folded: tap LEGEND to open it again.' : 'Legend open.');
+  invalidate();
+}
+
+const LEGEND_TITLE = 'LEGEND';
+const LEGEND_ROW_SCALE = 1;             // A legend row is this much of the text's line height (0.8 in DrawMap Web Names2; a full line here, so a finger can hit a row's check box).
+const LEGEND_FONT_SCALE = 0.85;         // The legend's text is smaller than the rest (0.8 in DrawMap Web Names2).
+function drawLegend(R) {
+  legendRows = cfg ? cfg.layers.map(() => null) : [];
+  legendTitleRect = null;
+  legendTipRects = cfg ? cfg.layers.map(() => null) : [];
+  legendFoldRects = cfg ? cfg.layers.map(() => null) : [];
+  if (!cfg || !data) return 0;
+  const pxPerMm = 96 * dpr / 25.4;
+  const margin = 2 * pxPerMm, pad = 4 * dpr, gap = 6 * dpr;
+  const sampleW = 8 * pxPerMm;
+  ctx.font = uiFont(LEGEND_FONT_SCALE);
+  ctx.textBaseline = 'middle';
+  const textH = 15 * dpr * LEGEND_FONT_SCALE;
+  const rows = legendOrder().flatMap((k) => {      // LAYER_ORDER_BOTTOM_TO_TOP, top layer first.
+    const lc = cfg.layers[k];
+    const size = dotPixels(k);
+    const row = {
+      k, first: true, hasSymbol: true,
+      label: lc.shapePath.split(/[\\/]/).pop().replace(/\.shp$/i, ''),
+      size, color: cssColor(lc.color), isLine: data.layers[k].isLine,
+      polygon: /^POLYGON/.test(data.layers[k].shapeType), symbol: data.layers[k].symbolType,
+      fill: lc.fill ? cssColor(lc.fill, lc.fillOpacity) : null,
+      h: Math.max(textH * LEGEND_ROW_SCALE, Math.min(size, 3 * textH)) + 2 * dpr,
+    };
+    if (namesOn && k === nameLayer) {               // First Name: the name, then a line for each shade.
+      const list = [{ ...row, hasSymbol: false, h: textH * LEGEND_ROW_SCALE + 2 * dpr, canFold: isLayerVisible(k) }];
+      if (!isLayerVisible(k) || isLegendLayerFolded(k)) return list;
+      for (const nl of nameLegend) list.push({ ...row, first: false, label: nl.label, hasSymbol: !!nl.fill, fill: nl.fill });
+      return list;
+    }
+    if (!lc.colorField) return [row];
+    const list = [{ ...row, label: `${row.label} (${lc.colorField})`, hasSymbol: false, h: textH * LEGEND_ROW_SCALE + 2 * dpr }];
+    if (!isLayerVisible(k)) return list;           // An unchecked layer's symbol list is collapsed.
+    list[0].canFold = true;                        // The arrow beside its name folds the list; the layer stays on the map.
+    if (isLegendLayerFolded(k)) return list;
+    for (const g of lc.colorRanges) {
+      list.push({ ...row, first: false, label: g.label, ...(row.polygon ? { fill: cssColor(g.color, lc.fillOpacity) } : { color: cssColor(g.color) }),
+        ...(g.sizeMm > 0 ? { lineW: Math.max(1, g.sizeMm * 96 * dpr / 25.4) } : {}) });
+    }
+    if (data.layers[k].classCounts[0] > 0) list.push({ ...row, first: false, label: lc.otherLabel || 'other' });
+    for (const g of lc.highlight || []) {            // LAYERn_HIGHLIGHT: a band under a line.
+      const bandW = highlightPixels(lc);
+      list.push({ ...row, first: false, label: g.label, band: cssColor(g.color, lc.highlightOpacity), bandW, h: Math.max(row.h, bandW + 2 * dpr) });
+    }
+    return list;
+  });
+  const textW = Math.max(...rows.map((r) => ctx.measureText(r.label).width));
+  ctx.font = uiFont(LEGEND_FONT_SCALE, true);
+  const titleW = ctx.measureText(LEGEND_TITLE).width, titleH = textH + 4 * dpr;
+  ctx.font = uiFont(LEGEND_FONT_SCALE);
+  const checkW = Math.max(9 * dpr, Math.round(textH * 0.75));
+  const tipW = cfg.layers.some((_, k) => hasMapTip(k)) ? checkW + gap : 0;   // The column of MapTip bubbles.
+  const sx = pad + checkW + gap + tipW;   // Symbol sample, right of the check box (and the MapTip bubble).
+  const arrowW = Math.round(textH * 0.5), sideW = arrowW;   // The fold arrow at the upper left (as much room at the right, so LEGEND stays centered).
+  const titleBoxW = titleW + 2 * (gap + sideW + pad);
+  let shown = legendFolded ? [] : rows;   // Folded: the title row only.
+  const high = () => 2 * pad + titleH + shown.reduce((s, r) => s + r.h, 0);
+  // Too high for the map (the chart is open, or the phone is sideways): the layers' names without their lists.
+  if (high() > R.bottom - R.top - 2 * margin) shown = shown.filter((r) => r.first).map((r) => ({ ...r, canFold: false }));
+  const boxW = legendFolded ? titleBoxW : Math.max(sx + sampleW + gap + textW + pad, pad + titleW + pad, titleBoxW);
+  const boxH = high();
+  const x0 = Math.round(R.left + margin), y0 = Math.round(Math.max(R.top, R.bottom - margin - boxH));
+  ctx.fillStyle = 'rgba(255,255,255,0.784)';
+  ctx.fillRect(x0, y0, boxW, boxH);
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0 + 0.5, y0 + 0.5, Math.round(boxW) - 1, Math.round(boxH) - 1);
+  ctx.font = uiFont(LEGEND_FONT_SCALE, true);
+  ctx.fillStyle = '#000';
+  ctx.fillText(LEGEND_TITLE, x0 + (boxW - titleW) / 2, y0 + pad + titleH / 2);
+  legendTitleRect = { x: x0, y: y0, w: boxW, h: pad + titleH };
+  if (legendFolded) { const m = 10 * dpr; legendTitleRect = { x: x0 - m, y: y0 - m, w: boxW + 2 * m, h: boxH + 2 * m }; }   // Folded, it is small: taps beside it count.
+  drawFoldArrow(x0 + pad, y0 + pad + titleH / 2, arrowW, legendFolded);
+  ctx.fillStyle = '#000';
+  ctx.font = uiFont(LEGEND_FONT_SCALE);
+  let y = y0 + pad + titleH;
+  shown.forEach((r) => {
+    const cx = x0 + sx + sampleW / 2, cy = y + r.h / 2;
+    const visible = isLayerVisible(r.k);
+    if (r.first) {
+      legendRows[r.k] = { x: x0, y, w: boxW, h: r.h };
+      drawCheckBox(Math.round(x0 + pad), Math.round(cy - checkW / 2), checkW, visible);
+      if (hasMapTip(r.k)) {                                  // The MapTip bubble (on or off).
+        const t = { x: Math.round(x0 + pad + checkW + gap), y: Math.round(cy - checkW / 2), w: checkW, h: checkW,
+          hit: { x: x0 + pad + checkW + gap * 0.2, y, w: checkW + gap * 1.6, h: r.h } };   // Taps: the gaps beside it and the row's height.
+        legendTipRects[r.k] = t;
+        drawMapTipToggle(t.x, t.y, t.w, isMapTipOn(r.k), visible);
+      }
+      if (r.canFold) {                                       // The fold arrow, just left of the name.
+        const ax = x0 + sx + sampleW - arrowW;
+        drawFoldArrow(ax, cy, arrowW, isLegendLayerFolded(r.k));
+        legendFoldRects[r.k] = { x: x0 + sx, y, w: sampleW + gap, h: r.h };   // Taps: all the room left of the name.
+      }
+    } else {
+      legendRows[r.k].h += r.h;                             // A click on a range's row is a click on its layer.
+    }
+    ctx.fillStyle = r.color;
+    ctx.strokeStyle = r.color;
+    if (!r.hasSymbol) {
+      // The first row of a layer with COLOR_FIELD: only its name.
+    } else if (r.polygon) {
+      const s = Math.min(sampleW, textH * LEGEND_ROW_SCALE) * 0.8;
+      if (r.fill) {
+        ctx.fillStyle = r.fill;
+        ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+      }
+      ctx.lineWidth = r.size;
+      ctx.strokeRect(cx - s / 2, cy - s / 2, s, s);
+    } else if (r.isLine) {
+      if (r.band) {                             // LAYERn_HIGHLIGHT: the band, then the line over it.
+        ctx.save();
+        ctx.strokeStyle = r.band;
+        ctx.lineWidth = r.bandW;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x0 + sx + r.bandW / 2, cy);
+        ctx.lineTo(x0 + sx + sampleW - r.bandW / 2, cy);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.lineWidth = r.lineW || r.size;   // lineW: INDEX_SIZE_MM.
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(x0 + sx, cy);
+      ctx.lineTo(x0 + sx + sampleW, cy);
+      ctx.stroke();
+    } else {
+      drawSymbol(ctx, r.symbol, cx, cy, Math.min(r.size, 3 * textH));
+    }
+    ctx.fillStyle = visible && isLayerInScale(r.k) ? '#000' : '#808080';   // Gray: off, or outside its scales.
+    ctx.fillText(r.label, x0 + sx + sampleW + gap, cy);
+    y += r.h;
+  });
+  drawLegendDropLine(x0, boxW);           // Dragging a row to reorder the layers.
+  return x0 + boxW;
+}
+
+// ======================================================================================
+// Modes: ID, Window and Drag exclude each other.
+function setCursor() {
+  canvas.classList.toggle('cross', idMode || zoomWindowMode);
+  canvas.classList.toggle('grab', dragMode || rotateMode);
+}
+
+/** Drag: the left button held down on the map moves the map (same scale). */
+function setDragMode(on) {
+  if (on && idMode) setIdMode(false);
+  if (on && zoomWindowMode) setZoomWindowMode(false);
+  dragMode = on;
+  ui.drag.setAttribute('aria-pressed', String(on));
+  setCursor();
+  showPrompt(on ? DRAG_PROMPT : '');
+}
+
+function showPrompt(text) {
+  ui.prompt.textContent = text;
+  ui.prompt.hidden = text.length === 0;
+  if (rotation) invalidate();           // The turned map's north arrow sits below the prompt.
+}
+
+function setIdMode(on) {
+  if (on && dragMode) setDragMode(false);
+  if (on && zoomWindowMode) setZoomWindowMode(false);
+  idMode = on;
+  if (!on) closeRecord();
+  ui.id.setAttribute('aria-pressed', String(on));
+  setCursor();
+  showPrompt(on ? ID_PROMPT : '');
+  ui.coords.textContent = '';
+}
+
+function setZoomWindowMode(on) {
+  if (on && dragMode) setDragMode(false);
+  if (on && idMode) setIdMode(false);
+  zoomWindowMode = on;
+  zoomCornerSet = false;
+  ui.zoomWindow.setAttribute('aria-pressed', String(on));
+  setCursor();
+  showPrompt(on ? ZOOM_PROMPT_1 : '');
+  invalidate();
+}
+
+function zoomWindowClick(button, p, minPx = 3 * dpr) {
+  if (mapScale <= 0) return;
+  if (button === 0) {
+    zoomCorner = screenToLatLon(p);
+    zoomCornerSet = true;
+    zoomMouse = p;
+    showPrompt(ZOOM_PROMPT_2);
+    invalidate();
+  } else if (button === 2 && zoomCornerSet) {
+    const a = toScreen(zoomCorner.lon, zoomCorner.lat);
+    const rectW = Math.abs(p.x - a.x), rectH = Math.abs(p.y - a.y);
+    if (rectW < minPx || rectH < minPx) return;        // Too small: wait for another try.
+    const b = screenToLatLon(p);
+    const m = marginPx();
+    const ratio = Math.min(Math.max(1, W - 2 * m) / rectW, Math.max(1, H - 2 * m) / rectH);
+    centerLon = (zoomCorner.lon + b.lon) / 2;
+    centerLat = (zoomCorner.lat + b.lat) / 2;
+    // Stay in Zoom Window mode, ready for the next window.
+    zoomCornerSet = false;
+    showPrompt(ZOOM_PROMPT_1);
+    setZoom(zoomFactor * ratio);
+  }
+}
+
+// ---- ID ----
+const ID_PREFER_POINT_FEET = 25;   // A point (intersection) this close to the street found is shown instead.
+
+// ID: a click inside a polygon counts as this many CSS pixels from it, so a point or line closer still wins.
+const ID_INSIDE_PX = 5;
+
+async function identify(p) {
+  // ID mode stays on, so the user can identify one feature after another: the record window does
+  // not block the map, and each new tap closes it and opens it again with the new record.
+  closeRecord();
+  computeTransform(W, H);
+  const v = currentView(0, { x: 0, y: 0 });
+  const halves = cfg.layers.map((_, k) => dotPixels(k) / 2);
+  const mpp = metersPerPixel();
+  const preferPx = mpp > 0 ? ID_PREFER_POINT_FEET * 0.3048 / mpp : 0;
+  const sel = (await request('nearest', { view: v, x: p.x, y: p.y, halves, preferPx, insidePx: ID_INSIDE_PX * dpr, hidden: cfg.layers.map((_, k) => !isLayerDrawn(k)) })).result;
+  if (!sel) {
+    showMessage('ID', 'There is no map feature in the map area.');
+    return;
+  }
+  highlight = sel;
+  clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => { highlight = null; invalidate(); }, HIGHLIGHT_MS);
+  invalidate();
+
+  idBusy = true;
+  document.body.style.cursor = 'progress';
+  let rec;
+  try {
+    rec = await request('record', { layerIndex: sel.layerIndex, record: sel.record });
+  } catch (err) {
+    showMessage('ID', err.message);
+    return;
+  } finally {
+    idBusy = false;
+    document.body.style.cursor = '';
+  }
+  showRecord(sel, rec);
+}
+
+function showRecord(sel, rec) {
+  $('recordTitle').textContent = `DBF Record ${sel.record.toLocaleString()}`;
+  $('recordInfo').textContent = `${cfg.layers[sel.layerIndex].displayName}\n` +
+    `Record ${sel.record.toLocaleString()}   Lat ${sel.lat.toFixed(6)}   Lon ${sel.lon.toFixed(6)}` +
+    (rec.deleted ? '\n(This record is marked as deleted in the .DBF file.)' : '');
+  const body = $('recordTable').tBodies[0];
+  body.innerHTML = '';
+  for (const f of rec.fields) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = f.name;
+    tr.insertCell().textContent = f.value;
+  }
+  $('recordCopy').onclick = () => {
+    navigator.clipboard.writeText(rec.fields.map((f) => `${f.name}\t${f.value}`).join('\n')).catch(() => {});
+  };
+  // Close keeps ID on for the next tap; Cancel (or Esc) ends ID.
+  const dlg = $('recordDlg');
+  dlg.oncancel = () => { dlg.returnValue = 'cancel'; };
+  dlg.onclose = () => { if (dlg.returnValue === 'cancel' && idMode) setIdMode(false); };
+  dlg.returnValue = '';
+  dlg.classList.add('sheet');        // Non-modal, along the bottom of the screen, so the map can still be tapped.
+  dlg.show();
+}
+
+/** ID: close the record window, if open, without ending ID (a new click replaces it, or ID was ended). */
+function closeRecord() {
+  const dlg = $('recordDlg');
+  if (dlg.open) dlg.close('replaced');
+}
+
+function showMessage(title, text) {
+  $('msgTitle').textContent = title;
+  $('msgText').textContent = text;
+  const dlg = $('msgDlg');
+  if (!dlg.open) dlg.showModal();
+}
+
+function setStatus(text) {
+  ui.status.textContent = text;
+  ui.status.title = text;
+}
+
+// ======================================================================================
+// Mouse and keyboard
+// ---- Rotate ----
+/** A screen vector (device pixels) turned back into the map frame. */
+function unturn(x, y) {
+  if (!rotation) return { x, y };
+  const a = -rotation * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return { x: x * c - y * s, y: x * s + y * c };
+}
+
+/** The map-frame position (north up) under a screen position. */
+function toFrame(p) {
+  if (!rotation) return p;
+  const v = unturn(p.x - W / 2, p.y - H / 2);
+  return { x: W / 2 + v.x, y: H / 2 + v.y };
+}
+
+/** Turn the drawing context about the middle of the map (the map is drawn north up after this). */
+function turnContext() {
+  if (!rotation) return;
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(rotation * Math.PI / 180);
+  ctx.translate(-W / 2, -H / 2);
+}
+
+/** Draw a text (draw()) turned back about (x, y), so it reads upright on the turned map. */
+function uprightAt(x, y, draw) {
+  if (!rotation) { draw(); return; }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-rotation * Math.PI / 180);
+  ctx.translate(-x, -y);
+  draw();
+  ctx.restore();
+}
+
+function pointerAngle(p) { return Math.atan2(p.y - H / 2, p.x - W / 2); }
+
+function onNorthArrow(p) {
+  const b = northArrowBox;
+  return !!b && p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom;
+}
+
+/** Set the rotation (degrees clockwise, kept from 0 to 360). */
+function setRotation(deg) {
+  if (!Number.isFinite(deg)) return;
+  let r = ((deg % 360) + 360) % 360;
+  if (Math.abs(r) < 1e-9 || Math.abs(r - 360) < 1e-9) r = 0;
+  if (r === rotation) return;
+  rotation = r;
+  showRotation();
+  invalidate();
+}
+
+/** The degrees box below Rotate: shown while Rotate is on or the map is turned. */
+function showRotation() {
+  const box = ui.rotateDeg;
+  box.hidden = rotation === 0 && !rotateMode;
+  if (document.activeElement !== box) box.value = `${Math.round(rotation * 10) / 10}°`;
+}
+
+/** The Rotate button and the degrees box go just below the north arrow. */
+function placeRotateBox() {
+  const b = northArrowBox, el = ui.rotateBox;
+  el.hidden = !data || !b;
+  if (el.hidden) return;
+  el.style.left = `${Math.min((b.left + b.right) / 2 / dpr - el.offsetWidth / 2, W / dpr - el.offsetWidth - 6)}px`;
+  el.style.top = `${b.bottom / dpr + 6}px`;
+}
+
+function setRotateMode(on) {
+  if (on === rotateMode) return;
+  rotateMode = on;
+  ui.rotate.setAttribute('aria-pressed', String(on));
+  setCursor();
+  showRotation();
+  showPrompt(on ? 'Rotate: drag one finger on the map to turn it, or type the degrees below Rotate.  Tap the North arrow for north up.' : '');
+}
+
+function endRotateDrag() {
+  if (!rotating) return;
+  rotating = null;
+  canvas.classList.remove('move');
+  invalidate();                        // The map is drawn again, with its street labels upright.
+}
+
+/** North arrow: north back up; the degrees box goes away. */
+function northUp() {
+  setRotateMode(false);
+  setRotation(0);
+  showRotation();
+}
+
+ui.rotate.onclick = () => {
+  if (!data) return;
+  if (!rotateMode) endOtherTools(ui.rotate);
+  setRotateMode(!rotateMode);
+};
+ui.rotateDeg.onkeydown = (e) => {
+  e.stopPropagation();                 // Typing here is not a map shortcut.
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    setRotation(parseFloat(ui.rotateDeg.value.replace(/[^\d.+-]/g, '')));
+    ui.rotateDeg.blur();
+    showRotation();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    ui.rotateDeg.blur();
+    showRotation();
+  }
+};
+ui.rotateDeg.onfocus = () => ui.rotateDeg.select();
+ui.rotateDeg.onblur = () => showRotation();
+
+function eventPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * dpr, y: (e.clientY - r.top) * dpr };
+}
+
+// One finger (or the left mouse button) drags the map; two fingers pinch to zoom; a double-tap
+// zooms in on the tapped place.  In Zoom to a box mode a drag draws the box instead.
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const mmPx = (mm) => mm * 96 * dpr / 25.4;
+
+/** Set the zoom so that ll (a Lat/Lon) is drawn at the screen point p.  No redraw is started. */
+function placeAt(ll, p, z) {
+  zoomFactor = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+  computeTransform(W, H);
+  centerLon = ll.lon - (p.x - W / 2) / (cosLat * mapScale);
+  centerLat = ll.lat + (p.y - H / 2) / mapScale;
+}
+
+/** Zoom to z keeping the place under the screen point p where it is. */
+function zoomAbout(p, z) {
+  computeTransform(W, H);
+  placeAt(screenToLatLon(p), p, z);
+  setZoom(zoomFactor);
+}
+
+function startPinch() {
+  if (dragging) endDrag();
+  if (rotating) endRotateDrag();
+  if (zoomWindowMode && zoomCornerSet) { zoomCornerSet = false; showPrompt(ZOOM_PROMPT_1); }
+  const [a, b] = [...touches.values()].map(toFrame);
+  computeTransform(W, H);
+  pinch = { d0: Math.max(1, dist(a, b)), z0: zoomFactor, ll0: screenToLatLon(mid(a, b)) };
+  lastTap = null;
+}
+
+function movePinch() {
+  const [a, b] = [...touches.values()].map(toFrame);
+  placeAt(pinch.ll0, mid(a, b), pinch.z0 * dist(a, b) / pinch.d0);
+  computeTransform(W, H);
+  ui.zoomLabel.textContent = zoomText();
+  invalidate();
+}
+
+function endPinch() {
+  pinch = null;
+  pinchEnded = touches.size > 0;         // The finger still down must not start a drag.
+  setZoom(zoomFactor);                   // Records the view and draws the map at the new scale.
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.focus();
+  lastDragMoved = false;
+  if (!data || mapScale <= 0) return;
+  const sp = eventPos(e), p = toFrame(sp);
+  touches.set(e.pointerId, sp);
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* Not capturable. */ }
+  if (touches.size === 2) { dropPresses(); hideMapTip(); startPinch(); return; }
+  if (touches.size > 2 || pinch || pinchEnded || e.button !== 0) return;
+  hideMapTip();
+  if (onLegendTitle(sp)) { legendClick = -2; return; }   // The legend's title row: fold or open the legend.
+  tipClick = legendTipAt(sp);           // The MapTip bubble in a legend row: that layer's MapTips on or off.
+  if (tipClick >= 0) return;
+  foldClick = legendFoldAt(sp);         // The arrow beside a layer's name: hide or show its list.
+  if (foldClick >= 0) return;
+  legendClick = legendRowAt(sp);
+  if (legendClick >= 0) { legendPress(legendClick, sp); return; }   // On lifting: a tap turns it off or on, a drag moves it.
+  if (onNorthArrow(sp)) { arrowTap = true; return; }   // A tap on the north arrow puts north back up.
+  if (rotateMode) {                                   // Rotate: the drag turns the map about its middle.
+    rotating = { a0: pointerAngle(sp), r0: rotation };
+    canvas.classList.add('move');
+    return;
+  }
+  if (zoomWindowMode) { zoomWindowClick(0, p); return; }
+  dragging = true;                                    // Also in ID: a tap identifies, a drag moves the map.
+  dragMoved = false;
+  dragSlop = e.pointerType === 'mouse' ? 3 * dpr : mmPx(2);
+  dragStart = p;
+  dragOffset = { x: 0, y: 0 };
+});
+
+/** Forget what the finger went down on (a second finger came, or the touch was cancelled). */
+function dropPresses() {
+  legendClick = tipClick = foldClick = -1;
+  arrowTap = false;
+  if (legendDrag) { legendDrag = null; canvas.classList.remove('move'); invalidate(); }
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!data || mapScale <= 0) return;
+  const sp = eventPos(e), p = toFrame(sp);
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, sp);
+  if (pinch) { if (touches.size >= 2) movePinch(); return; }
+  if (legendDrag) { legendDragMove(sp, mmPx(2)); return; }   // Dragging a legend row.
+  if (e.pointerType === 'mouse') canvas.classList.toggle('legendRow', !dragging && !rotating && (legendRowAt(sp) >= 0 || onLegendTitle(sp) || onNorthArrow(sp)));
+  if (rotating) {
+    setRotation(Math.round(rotating.r0 + (pointerAngle(sp) - rotating.a0) * 180 / Math.PI));
+    return;
+  }
+  if (dragging) {
+    const dx = p.x - dragStart.x, dy = p.y - dragStart.y;
+    if (!dragMoved && (Math.abs(dx) > dragSlop || Math.abs(dy) > dragSlop)) {
+      dragMoved = true;
+      canvas.classList.add('move');
+    }
+    if (dragMoved) {
+      dragOffset = { x: Math.round(dx), y: Math.round(dy) };
+      invalidate();
+    }
+  }
+  if (zoomWindowMode && zoomCornerSet) {
+    zoomMouse = p;
+    invalidate();
+  }
+  if (e.pointerType === 'mouse') {
+    const ll = screenToLatLon({ x: p.x - dragOffset.x, y: p.y - dragOffset.y });
+    ui.coords.textContent = `Lat ${ll.lat.toFixed(6)}  Lon ${ll.lon.toFixed(6)}`;
+  }
+});
+
+/** A finger was lifted (or the touch cancelled): true when it was part of a pinch, so it is not a tap. */
+function pointerEnd(e, cancelled) {
+  touches.delete(e.pointerId);
+  if (pinch) { if (touches.size < 2) endPinch(); return true; }
+  if (pinchEnded) { if (touches.size === 0) pinchEnded = false; endDrag(); return true; }
+  if (cancelled) { endDrag(); return true; }
+  return false;
+}
+
+canvas.addEventListener('pointerup', (e) => {
+  if (pointerEnd(e, false) || !data) { dropPresses(); return; }
+  const sp = eventPos(e), p = toFrame(sp);
+  if (arrowTap) {                        // Lifted on the north arrow: north back up.
+    arrowTap = false;
+    if (onNorthArrow(sp)) northUp();
+    return;
+  }
+  if (rotating) { endRotateDrag(); return; }
+  if (legendClick === -2) {             // Lifted on the legend's title row: fold or open it.
+    legendClick = -1;
+    if (onLegendTitle(sp)) setLegendFolded(!legendFolded);
+    return;
+  }
+  if (tipClick >= 0) {                  // Lifted on the same MapTip bubble: its layer's MapTips on or off.
+    const row = tipClick;
+    tipClick = -1;
+    if (legendTipAt(sp) === row) setMapTip(row, !isMapTipOn(row));
+    return;
+  }
+  if (foldClick >= 0) {                 // Lifted on the same fold arrow: hide or show that layer's list.
+    const row = foldClick;
+    foldClick = -1;
+    if (legendFoldAt(sp) === row) foldLegendLayer(row, !isLegendLayerFolded(row));
+    return;
+  }
+  if (legendClick >= 0) {                // Lifted on the same legend row: a tap on it.
+    const row = legendClick;
+    legendClick = -1;
+    if (legendDragEnd()) return;          // Dragged: the layer moved.
+    if (legendRowAt(sp) === row) toggleLayer(row);
+    return;
+  }
+  if (zoomWindowMode) {                   // Letting go after dragging a box (a tap only sets the first corner).
+    if (zoomCornerSet) zoomWindowClick(2, p, mmPx(3));
+    return;
+  }
+  if (e.button !== 0) return;
+  const wasDown = dragging;
+  endDrag();
+  if (lastDragMoved || !wasDown) return;
+  if (idMode) { if (!idBusy) identify(p); return; }
+  if (lastTap && e.timeStamp - lastTap.t < DOUBLE_TAP_MS && dist(lastTap, p) < mmPx(DOUBLE_TAP_MM)) {
+    lastTap = null;
+    clearTimeout(nameTapTimer);
+    hideMapTip();
+    zoomAbout(p, zoomFactor * 2);         // Double-tap: zoom in on that place.
+    return;
+  }
+  lastTap = { t: e.timeStamp, x: p.x, y: p.y };
+  if (dragMode) return;                   // Drag: a finger only moves the map.
+  if (namesOn) {                          // First Name: the state's figures at once, and its line in the chart unless this was half a double-tap.
+    updateNameTip(p);
+    clearTimeout(nameTapTimer);
+    nameTapTimer = setTimeout(() => { if (namesOn && data) nameClick(p); }, DOUBLE_TAP_MS);
+  } else updateMapTip(p);                 // MapTips: the feature tapped.
+});
+canvas.addEventListener('pointercancel', (e) => { dropPresses(); endRotateDrag(); pointerEnd(e, true); });
+canvas.addEventListener('lostpointercapture', () => { endDrag(); endRotateDrag(); });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  lastDragMoved = dragMoved;
+  dragMoved = false;
+  canvas.classList.remove('move');
+  const d = dragOffset;
+  dragOffset = { x: 0, y: 0 };
+  if (d.x !== 0 || d.y !== 0) {
+    centerLon -= d.x / (cosLat * mapScale);
+    centerLat += d.y / mapScale;
+    recordView();
+  }
+  invalidate();
+}
+
+// Each wheel notch forward zooms in (x2), back zooms out; the point under the mouse becomes the
+// center of the zoomed map.  Touchpads send less than a notch at a time, so movement adds up.
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (!data || mapScale <= 0) return;
+  const unit = e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? 300 : 1;
+  wheelDelta -= e.deltaY * unit;
+  const n = wheelDelta / 100;                       // A notch can arrive as 99.9999997 on scaled displays.
+  const notches = Math.trunc(n + Math.sign(n) * 0.001);
+  if (notches === 0) return;
+  wheelDelta -= notches * 100;
+  const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomFactor * 2 ** notches));
+  if (newZoom === zoomFactor) return;
+  const ll = screenToLatLon(toFrame(eventPos(e)));
+  centerLon = ll.lon;
+  centerLat = ll.lat;
+  setZoom(newZoom);
+}, { passive: false });
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]:modal')) return;   // A modal box handles its own Esc.
+  if (!ui.toolsMenu.hidden) closeToolsMenu();
+  else if (rotateMode) setRotateMode(false);
+  else if (toolWin || nameListOpen() || compareOpen()) { closeToolWin(); closeNameList(); closeCompare(); }   // First Name, Bookmarks; Least or Most popular; Compare names.
+  else if (idMode) setIdMode(false);
+  else if (zoomWindowMode) setZoomWindowMode(false);
+  else if (dragMode) setDragMode(false);
+  else return;
+  e.preventDefault();
+});
+
+// ---- Buttons ----
+ui.full.onclick = showFullExtent;
+ui.zoomIn.onclick = () => setZoom(zoomFactor * 2);
+ui.zoomOut.onclick = () => setZoom(zoomFactor / 2);
+ui.zoomWindow.onclick = () => { if (data) setZoomWindowMode(!zoomWindowMode); };
+ui.drag.onclick = () => { if (data) setDragMode(!dragMode); };
+ui.prev.onclick = () => stepView(-1);
+ui.next.onclick = () => stepView(1);
+$('btnOrder').onclick = () => { closeToolsMenu(); if (data) resetLayerOrder(); };
+$('btnHelp').onclick = () => { closeToolsMenu(); showMessage('How to use DrawMap Phone Names2', HELP_TEXT + `\n\nVersion ${PUBLISHED}`); };
+ui.id.onclick = () => { closeToolsMenu(); if (data && !idBusy) setIdMode(!idMode); };
+// Choosing a tool (Window, Drag, or a tool in the Tools list) ends the other tools; its own click
+// (handled first) turned it on or off.  Zoom, pan and <Prev Next> do not.
+$('toolbar').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b === ui.tools) return;
+  const isTool = b === ui.zoomWindow || b === ui.drag || b === ui.id || b === ui.bookmarks;
+  if (isTool) {
+    endOtherTools(b);
+    if (smallScreen()) { closeCompare(); closeNameList(); }   // They cover the map.
+  }
+});
+
+// ---- Last view (restored at the next visit) ----
+/** The map area on the screen as [minLon, minLat, maxLon, maxLat], or null. */
+function visibleArea() {
+  if (!data || mapScale <= 0 || W < 2 || H < 2) return null;
+  const a = screenToLatLon({ x: 0, y: 0 }), c = screenToLatLon({ x: W, y: H });
+  return [Math.min(a.lon, c.lon), Math.min(a.lat, c.lat), Math.max(a.lon, c.lon), Math.max(a.lat, c.lat)];
+}
+
+function saveLastView() {
+  clearTimeout(lastViewTimer);
+  const v = visibleArea();
+  if (!v || !lastViewKey) return;
+  const text = JSON.stringify(v);
+  if (text === lastViewSaved) return;
+  try {
+    localStorage.setItem(lastViewKey, text);
+    lastViewSaved = text;
+  } catch {
+    // The next visit shows the whole map instead.
+  }
+}
+
+/** Save the view a moment after it stops changing (called by each paint). */
+function scheduleSaveLastView() {
+  clearTimeout(lastViewTimer);
+  lastViewTimer = setTimeout(saveLastView, 1000);
+}
+addEventListener('pagehide', saveLastView);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveLastView(); });
+
+/** Show the area saved at the last visit, as large as it fits (like a bookmark), if it overlaps the frame. */
+function restoreLastView() {
+  let v;
+  try {
+    v = JSON.parse(localStorage.getItem(lastViewKey) || 'null');
+  } catch {
+    return;
+  }
+  lastViewSaved = '';
+  if (!Array.isArray(v) || v.length !== 4 || !v.every(Number.isFinite)) return;
+  const [minLon, minLat, maxLon, maxLat] = v, f = data.searchBox;
+  if (maxLon <= minLon || maxLat <= minLat || minLon > f.maxX || maxLon < f.minX || minLat > f.maxY || maxLat < f.minY) return;
+  fitCanvas();
+  computeTransform(W, H);
+  const w = (maxLon - minLon) * cosLat * mapScale, h = (maxLat - minLat) * mapScale;
+  if (!(w > 0 && h > 0)) return;
+  centerLon = (minLon + maxLon) / 2;
+  centerLat = (minLat + maxLat) / 2;
+  setZoom(zoomFactor * Math.min(W / w, H / h));
+}
+
+// ---- Layers on and off (legend check boxes) ----
+/** The name a layer's settings are saved under: its Shape file name, and when an earlier layer draws the
+ *  same file (the states as LAYER1 and LAYER6), " (layern)" after it, so each keeps its own (as LayerKey
+ *  in DrawMapPC_Names2). */
+const layerKey = (lc) => {
+  const fileOf = (l) => l.shapePath.split(/[\\/]/).pop().toLowerCase();
+  const name = fileOf(lc), k = cfg.layers.indexOf(lc);
+  return cfg.layers.slice(0, Math.max(0, k)).some((l) => fileOf(l) === name) ? `${name} (layer${k + 1})` : name;
+};
+
+/** The saved settings of this data folder: {shape file name: true (on) / false (off)}. */
+function readLayerSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(layersKey) || '{}');
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+  } catch {
+    return {};                          // Every layer on rather than no map.
+  }
+}
+
+/** Every layer on, except those saved as off. */
+function loadLayerVisibility() {
+  const saved = readLayerSettings();
+  layerVisible = cfg.layers.map((lc) => saved[layerKey(lc)] !== false);
+}
+
+/** Save this configuration's layers; settings of Shape files not in it are kept. */
+function saveLayerVisibility() {
+  const saved = readLayerSettings();
+  cfg.layers.forEach((lc, k) => { saved[layerKey(lc)] = layerVisible[k]; });
+  try {
+    localStorage.setItem(layersKey, JSON.stringify(saved));
+  } catch (err) {
+    showMessage('Legend', 'The layer settings could not be saved in this browser: ' + err.message);
+  }
+}
+
+function isLayerVisible(k) {
+  return k >= layerVisible.length || layerVisible[k];
+}
+
+/** Ground feet shown by one inch of screen at the current scale (as feetPerInch in worker.js). */
+function currentFeetPerInch() {
+  return mapScale > 0 ? (111320 / mapScale / 0.3048) * 96 * dpr : Infinity;
+}
+
+/** Whether layer k is within its LAYERn_MIN_SCALE and _MAX_SCALE at the current scale. */
+function isLayerInScale(k) {
+  return !cfg || k >= cfg.layers.length || inScaleRange(cfg.layers[k], currentFeetPerInch());
+}
+
+/** Whether layer k is drawn now: checked in the legend and within its scales (also for ID and MapTips). */
+function isLayerDrawn(k) {
+  return isLayerVisible(k) && isLayerInScale(k);
+}
+
+/** The layer whose legend row is at canvas position p, or -1. */
+function legendRowAt(p) {
+  return legendRows.findIndex((r) => r && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
+}
+
+/** Turn layer k off or on, save the choice, and redraw the map. */
+function toggleLayer(k) {
+  if (k < 0 || k >= layerVisible.length) return;
+  layerVisible[k] = !layerVisible[k];
+  if (!layerVisible[k] && highlight && highlight.layerIndex === k) highlight = null;
+  saveLayerVisibility();
+  hideMapTip();
+  const lc = cfg.layers[k];
+  setStatus(`${lc.name} (${lc.shapePath.split(/[\\/]/).pop().replace(/\.shp$/i, '')}) ${layerVisible[k] ? 'shown' : 'hidden'}.`);
+  invalidate();
+}
+
+const LAYER_ORDER_UNDO = "Tools > Layers in first order undoes it.";
+
+// ---- Reorder the layers by dragging in the legend ----
+// Hold a layer's legend row and move it up or down: a black line shows where it will go, and on
+// release the layer moves there (the top row is drawn on top).  A click or tap without moving still
+// turns the layer off or on.  The order is kept in this browser for this data folder, with the
+// configuration file's order of that time: when the file's LAYER_ORDER_BOTTOM_TO_TOP (or its layers)
+// change, the file's order is used again.  Tools > Layers in first order puts the layers back in the file's order.
+
+/** The drawing order in use, bottom first. */
+function currentDrawOrder() {
+  if (!layerOrder || layerOrder.length !== cfg.layers.length) layerOrder = loadLayerOrder();
+  return layerOrder;
+}
+
+function loadLayerOrder() {
+  const fromCfg = [...cfg.drawOrder];
+  try {
+    const s = JSON.parse(localStorage.getItem(layerOrderKey) || 'null');
+    const o = s && s.cfg === fromCfg.join(',') && Array.isArray(s.order) ? s.order : null;
+    if (o && o.length === fromCfg.length && new Set(o).size === o.length && o.every((k) => Number.isInteger(k) && k >= 0 && k < fromCfg.length)) return o;
+  } catch { /* None saved, or not readable: the file's order. */ }
+  return fromCfg;
+}
+
+function saveLayerOrder() {
+  try {
+    if (layerOrder.join(',') === cfg.drawOrder.join(',')) localStorage.removeItem(layerOrderKey);
+    else localStorage.setItem(layerOrderKey, JSON.stringify({ cfg: cfg.drawOrder.join(','), order: layerOrder }));
+  } catch { /* Not saved: the order still holds until the page is closed. */ }
+}
+
+/** The legend slot (0 = above the top row) nearest canvas height y. */
+function legendSlotAt(y) {
+  const order = legendOrder();
+  for (let j = 0; j < order.length; j++) {
+    const r = legendRows[order[j]];
+    if (r && y < r.y + r.h / 2) return j;
+  }
+  return order.length;
+}
+
+/** The pointer went down on layer k's legend row: a click or the start of a drag. */
+function legendPress(k, sp) {
+  legendDrag = { k, y0: sp.y, active: false, slot: 0 };
+}
+
+/** The pointer moved while a legend row is held (slop: how far before it counts as a drag). */
+function legendDragMove(sp, slop) {
+  if (!legendDrag.active && Math.abs(sp.y - legendDrag.y0) > slop) {
+    legendDrag.active = true;
+    hideMapTip();
+  }
+  if (!legendDrag.active) return;
+  const slot = legendSlotAt(sp.y);
+  if (slot !== legendDrag.slot) { legendDrag.slot = slot; invalidate(); }
+  canvas.classList.add('move');
+  setStatus(`Let go to move ${layerTitle(legendDrag.k)} here in the legend (the top row is drawn on top).`);
+}
+
+/** The pointer came up after legendPress: true if the row was dragged (and the layer moved). */
+function legendDragEnd() {
+  const d = legendDrag;
+  legendDrag = null;
+  if (!d || !d.active) return false;
+  canvas.classList.remove('move');
+  moveLayer(d.k, d.slot);
+  return true;
+}
+
+/** Move layer k to legend slot (before that row; the row count = the bottom). */
+function moveLayer(k, slot) {
+  const order = legendOrder();                 // Top first.
+  const from = order.indexOf(k);
+  if (from < 0) return;
+  if (slot > from) slot--;
+  slot = Math.max(0, Math.min(order.length - 1, slot));
+  if (slot === from) { setStatus(`${layerTitle(k)} was not moved.`); invalidate(); return; }
+  order.splice(from, 1);
+  order.splice(slot, 0, k);
+  layerOrder = order.reverse();                // Bottom first.
+  saveLayerOrder();
+  setStatus(`${layerTitle(k)} moved${slot === 0 ? ' to the top' : slot === order.length - 1 ? ' to the bottom' : ''}.  ${LAYER_ORDER_UNDO}`);
+  invalidate();
+}
+
+/** The layers back in the configuration file's order. */
+function resetLayerOrder() {
+  if (currentDrawOrder().join(',') === cfg.drawOrder.join(',')) { setStatus("The layers are already in the configuration file's order."); return; }
+  layerOrder = [...cfg.drawOrder];
+  saveLayerOrder();
+  setStatus("The layers are back in the configuration file's order.");
+  invalidate();
+}
+
+/** While a legend row is dragged: the row shaded and a black line where it will go. */
+function drawLegendDropLine(x0, boxW) {
+  if (!legendDrag || !legendDrag.active || !legendRows[legendDrag.k]) return;
+  const order = legendOrder();
+  const last = legendRows[order[order.length - 1]];
+  const y = legendDrag.slot < order.length ? legendRows[order[legendDrag.slot]].y : last.y + last.h;
+  const r = legendRows[legendDrag.k];
+  ctx.fillStyle = 'rgba(0,0,0,0.24)';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.fillStyle = '#000';
+  const w = Math.max(2, Math.round(2 * dpr));
+  ctx.fillRect(x0 + 2, Math.round(y - w / 2), boxW - 4, w);
+}
+
+/** A check box at (x, y): white square, dark border, and a check mark if checked. */
+function drawCheckBox(x, y, size, checked) {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x, y, size, size);
+  ctx.strokeStyle = 'rgb(80,80,80)';
+  ctx.lineWidth = Math.max(1, Math.round(dpr));
+  ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, size - ctx.lineWidth, size - ctx.lineWidth);
+  if (!checked) return;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = Math.max(1.5 * dpr, size / 7);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.22, y + size * 0.52);
+  ctx.lineTo(x + size * 0.42, y + size * 0.72);
+  ctx.lineTo(x + size * 0.78, y + size * 0.28);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+}
+
+// ---- MapTips (LAYERn_MAPTIP) ----
+// On the phone a tap takes the place of the mouse: when no tool is on, the feature tapped shows its box until the next touch.
+// While the mouse is within MAPTIP_FEET of a feature of a layer with MAPTIP (shown, and its
+// MapTips switched on), a small box above the feature shows its MAPTIP fields side by side on one
+// line, in the layer's MAPTIP_COLOR at MAPTIP_OPACITY (default the LEGEND box's white at 78%), with
+// the LEGEND box's thin border.  It goes when the mouse moves away, the map moves or the mouse
+// leaves the map; near another feature it shows that one.  Only the record under the mouse is read
+// from the .DBF (see mapTip in worker.js).  As MainForm.MapTips.vb in DrawMapPC2.
+// Each MAPTIP layer's MapTips are switched on or off with the speech bubble in its legend row or
+// with Tools > MapTips (one entry per layer, All On, All Off); the switches are kept in this
+// browser for each data folder, like the layers' own on/off.  Every MAPTIP layer starts on.
+const MAPTIP_FONT_SCALE = 0.72;   // The MapTip text is smaller than the rest, with little room above and below: a box about 2/3 as high (as in Windows).
+const MAPTIP_FEET = 10;
+const MAPTIP_FINGER_MM = 4;       // A finger is not as exact as a mouse: a tap reaches at least 4 mm on the screen.
+let mapTip = null;              // {text, x, y (screen, upright), back, lift, key}
+let mapTipBusy = false;         // A request is out ...
+let mapTipNext = null;          // ... and the latest mouse position waits for it.
+let mapTipGen = 0;              // Raised when the box is hidden, so an answer still on its way is dropped.
+let mapTipError = false;        // A MapTip problem was shown (once per folder).
+let mapTipOn = [];
+let mapTipsKey = '';            // localStorage key of the open data folder's MapTip switches.
+let legendTipRects = [];        // Per layer: its legend bubble {x, y, w, h}, or null.
+
+function hasMapTip(k) { return !!cfg && k >= 0 && k < cfg.layers.length && cfg.layers[k].mapTipFields.length > 0; }
+function isMapTipOn(k) { return hasMapTip(k) && (k >= mapTipOn.length || mapTipOn[k]); }
+function layerTitle(k) {
+  const lc = cfg.layers[k];
+  return `${lc.name} (${lc.shapePath.split(/[\\/]/).pop().replace(/\.shp$/i, '')})`;
+}
+
+function readMapTipSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(mapTipsKey) || '{}');
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+  } catch {
+    return {};                          // All on rather than none.
+  }
+}
+
+function saveMapTipSwitches() {
+  const saved = readMapTipSettings();
+  cfg.layers.forEach((lc, k) => { if (hasMapTip(k)) saved[layerKey(lc)] = mapTipOn[k]; });
+  try {
+    localStorage.setItem(mapTipsKey, JSON.stringify(saved));
+  } catch (err) {
+    showMessage('MapTips', 'The MapTip settings could not be saved in this browser: ' + err.message);
+  }
+}
+
+/** After loading: the switches, and Tools > MapTips (left out when no layer has MAPTIP). */
+function setupMapTips() {
+  hideMapTip();
+  mapTipError = false;
+  const saved = readMapTipSettings();
+  mapTipOn = cfg.layers.map((lc) => saved[layerKey(lc)] !== false);
+  const items = $('mapTipItems');
+  items.replaceChildren();
+  const tipLayers = cfg.layers.map((_, k) => k).filter(hasMapTip);
+  $('mapTipWrap').hidden = tipLayers.length === 0;
+  const item = (text, title, onclick) => {
+    const b = Object.assign(document.createElement('button'), { className: 'menuItem', type: 'button', textContent: text, title });
+    b.onclick = () => { closeToolsMenu(); onclick(); };
+    items.append(b);
+    return b;
+  };
+  for (const k of tipLayers) {
+    const b = item(layerTitle(k), `MapTips of ${layerTitle(k)} on or off`, () => setMapTip(k, !isMapTipOn(k)));
+    b.classList.add('toggle');
+    b.setAttribute('role', 'menuitemcheckbox');
+    b.dataset.layer = String(k);
+  }
+  items.append(Object.assign(document.createElement('hr'), { className: 'menuSep' }));
+  item('All On', 'MapTips on for every layer that has them', () => setAllMapTips(true));
+  item('All Off', 'MapTips off for every layer that has them', () => setAllMapTips(false));
+  updateMapTipItems();
+}
+
+function updateMapTipItems() {
+  for (const b of $('mapTipItems').querySelectorAll('button[data-layer]')) b.setAttribute('aria-pressed', String(isMapTipOn(+b.dataset.layer)));
+}
+
+/** Switch the MapTips of layer k (a MAPTIP layer) on or off, save it, and redraw the legend. */
+function setMapTip(k, on) {
+  if (!hasMapTip(k)) return;
+  mapTipOn[k] = on;
+  saveMapTipSwitches();
+  hideMapTip();
+  updateMapTipItems();
+  setStatus(`MapTips ${on ? 'on' : 'off'} for ${layerTitle(k)}.`);
+  invalidate();
+}
+
+function setAllMapTips(on) {
+  if (!data) return;
+  cfg.layers.forEach((_, k) => { if (hasMapTip(k)) mapTipOn[k] = on; });
+  saveMapTipSwitches();
+  hideMapTip();
+  updateMapTipItems();
+  setStatus(`MapTips ${on ? 'on' : 'off'} for every layer that has them.`);
+  invalidate();
+}
+
+function hideMapTip() {
+  mapTipGen++;
+  mapTipNext = null;
+  if (mapTip) { mapTip = null; invalidate(); }
+}
+
+/** The view a MapTip box belongs to: it goes when the map moves, zooms, turns or is resized. */
+function mapTipViewKey() { return `${offsetX},${offsetY},${mapScale},${rotation},${W},${H}`; }
+
+/** The mouse is at map-frame position p: ask the worker for the MapTip there (one request at a time). */
+function updateMapTip(p) {
+  if (!data || !cfg || mapScale <= 0) return;
+  const tips = cfg.layers.map((lc, k) => isMapTipOn(k) && isLayerDrawn(k)
+    ? { fields: lc.mapTipFields, fieldNames: lc.mapTipFieldNames, comma: lc.mapTipComma, format: lc.mapTipFormat } : null);
+  if (!tips.some((t) => t)) { hideMapTip(); return; }
+  if (mapTipBusy) { mapTipNext = p; return; }
+  mapTipBusy = true;
+  computeTransform(W, H);
+  const v = currentView(0, { x: 0, y: 0 });
+  const key = mapTipViewKey(), gen = mapTipGen, loaded = data;
+  const mpp = metersPerPixel();
+  const tolPx = Math.max(mpp > 0 ? MAPTIP_FEET * 0.3048 / mpp : 0, mmPx(MAPTIP_FINGER_MM));
+  const halves = cfg.layers.map((_, k) => dotPixels(k) / 2);
+  request('mapTip', { view: v, x: p.x, y: p.y, halves, tolPx, tips }).then((m) => {
+    if (data !== loaded || gen !== mapTipGen) return;
+    const r = m.result;
+    if (!r || key !== mapTipViewKey() || dragging || rotating) {
+      if (mapTip) { mapTip = null; invalidate(); }
+      return;
+    }
+    const lc = cfg.layers[r.layerIndex];
+    const s = fromFrame({ x: r.x, y: r.y });
+    if (mapTip && mapTip.text === r.text && mapTip.x === s.x && mapTip.y === s.y) return;
+    mapTip = { text: r.text, x: s.x, y: s.y, key, lift: r.inside ? 12 * dpr : dotPixels(r.layerIndex) / 2,
+      back: `rgba(${lc.mapTipColor[0]},${lc.mapTipColor[1]},${lc.mapTipColor[2]},${(lc.mapTipAlpha / 255).toFixed(3)})` };
+    invalidate();
+  }).catch((err) => {
+    if (!mapTipError && data === loaded) { mapTipError = true; showMessage('MapTips', err.message); }
+  }).finally(() => {
+    mapTipBusy = false;
+    if (mapTipNext) { const q = mapTipNext; mapTipNext = null; updateMapTip(q); }
+  });
+}
+
+/** The screen position (upright) of a map-frame position: the inverse of toFrame. */
+function fromFrame(p) {
+  if (!rotation) return { x: p.x, y: p.y };
+  const a = rotation * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const x = p.x - W / 2, y = p.y - H / 2;
+  return { x: W / 2 + x * c - y * s, y: H / 2 + x * s + y * c };
+}
+
+/** The MapTip box: centered above the feature, below it if there is no room, kept inside the map. */
+function drawMapTip() {
+  if (!mapTip) return;
+  if (mapTip.key !== mapTipViewKey() || dragging || rotating) { mapTip = null; return; }
+  ctx.font = uiFont(MAPTIP_FONT_SCALE);
+  ctx.textBaseline = 'middle';
+  const pad = 4 * dpr, padY = 2 * dpr, textH = 15 * dpr * MAPTIP_FONT_SCALE;
+  const lines = mapTip.text.split('\n');             // First Name's box has three lines.
+  const w = Math.ceil(Math.max(...lines.map((t) => ctx.measureText(t).width)) + 2 * pad), h = Math.ceil(textH * lines.length + 2 * padY);
+  const lift = mapTip.lift + 4 * dpr;
+  let x = Math.round(mapTip.x - w / 2), y = Math.round(mapTip.y - lift - h);
+  if (y < 0) y = Math.round(mapTip.y + lift);
+  x = Math.max(0, Math.min(W - w, x));
+  y = Math.max(0, Math.min(H - h, y));
+  ctx.fillStyle = mapTip.back;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.fillStyle = '#000';
+  lines.forEach((t, i) => ctx.fillText(t, x + pad, y + padY + textH * (i + 0.5)));
+}
+
+/** The layer whose legend MapTip bubble is at canvas position p, or -1. */
+function legendTipAt(p) {
+  return legendTipRects.findIndex((r) => r && p.x >= r.hit.x && p.x < r.hit.x + r.hit.w && p.y >= r.hit.y && p.y < r.hit.y + r.hit.h);
+}
+
+/** The legend bubble: yellow with three dots when on, white with a red slash when off; faded while the layer is hidden. */
+function drawMapTipToggle(x, y, size, on, shown) {
+  const h = size * 0.72, tail = size * 0.28, rad = size * 0.18;
+  ctx.save();
+  ctx.globalAlpha = shown ? 1 : 110 / 255;
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + size, y, x + size, y + h, rad);
+  ctx.arcTo(x + size, y + h, x, y + h, rad);
+  ctx.lineTo(x + size * 0.45, y + h);
+  ctx.lineTo(x + size * 0.22, y + h + tail);            // The tail, lower left.
+  ctx.lineTo(x + size * 0.25, y + h);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + size, y, rad);
+  ctx.closePath();
+  ctx.fillStyle = on ? 'gold' : '#fff';
+  ctx.fill();
+  ctx.strokeStyle = on ? 'rgb(60,60,60)' : 'gray';
+  ctx.lineWidth = Math.max(1, dpr);
+  ctx.stroke();
+  if (on) {
+    ctx.fillStyle = 'rgb(60,60,60)';
+    const d = Math.max(1.5 * dpr, size * 0.12);
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.arc(x + size * i / 4, y + h / 2, d / 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  } else {
+    ctx.strokeStyle = 'firebrick';
+    ctx.lineWidth = Math.max(1.5 * dpr, size / 8);
+    ctx.beginPath();
+    ctx.moveTo(x + size * 0.1, y + h + tail * 0.5);
+    ctx.lineTo(x + size * 0.9, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- Bookmarks ----
+// Map views the user chose to save under a name.  Each is the visible map area in Lat/Lon, kept in
+// this browser's local storage (one list per data folder) so they last from one visit to the next.
+
+function loadBookmarks() {
+  try {
+    const list = JSON.parse(localStorage.getItem(bookmarkKey) || '[]');
+    return Array.isArray(list) ? list.filter((b) => b && typeof b.name === 'string' &&
+      [b.minLon, b.minLat, b.maxLon, b.maxLat].every(Number.isFinite) && b.maxLon > b.minLon && b.maxLat > b.minLat) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBookmarks(list) {
+  try {
+    localStorage.setItem(bookmarkKey, JSON.stringify(list));
+    return true;
+  } catch (err) {
+    showMessage('Bookmarks', 'The bookmarks could not be saved in this browser: ' + err.message);
+    return false;
+  }
+}
+
+/**
+ * Manage Bookmarks: a panel under the map with the saved views A-Z (tap one to zoom to it),
+ * New..., Delete and Cancel.  It stays open until Cancel, Esc, choosing it again, or another tool.
+ */
+let bookmarkSelected = null;            // The name of the bookmark last clicked.
+function openBookmarksPanel() {
+  closeToolsMenu();
+  if (!data) return;
+  if (toolWin && toolWin.button === ui.bookmarks) { closeToolWin(); return; }   // Choosing it again ends it.
+  const panel = $('bmPanel');
+  panel.hidden = false;
+  fillBookmarksPanel();
+  openToolWin(panel, ui.bookmarks, () => { panel.hidden = true; });
+}
+
+function fillBookmarksPanel() {
+  const box = $('bmList');
+  box.textContent = '';
+  // Named bookmarks A-Z, then the numbered marks in number order.
+  const list = loadBookmarks().sort((a, b) => (markNumber(a.name) - markNumber(b.name)) ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  if (list.length === 0) box.appendChild(Object.assign(document.createElement('div'), { className: 'mkEmpty', textContent: '(no bookmarks yet: New… saves this view)' }));
+  if (!list.some((b) => b.name === bookmarkSelected)) bookmarkSelected = null;
+  for (const bm of list) {
+    box.appendChild(Object.assign(document.createElement('button'), {
+      type: 'button', className: 'mkRow' + (bm.name === bookmarkSelected ? ' selected' : ''), textContent: bm.name,
+      title: 'Zoom to this view', onclick: () => { bookmarkSelected = bm.name; fillBookmarksPanel(); zoomToBookmark(bm); } }));
+  }
+  $('bmPanelDelete').disabled = !bookmarkSelected;
+}
+
+function deleteBookmark() {
+  const name = bookmarkSelected;
+  if (!name || !confirm(`Delete the bookmark "${name}"?`)) return;
+  if (saveBookmarks(loadBookmarks().filter((b) => b.name !== name))) setStatus(`Bookmark "${name}" deleted.`);
+  removeMark(name);
+  bookmarkSelected = null;
+  fillBookmarksPanel();
+}
+
+function newBookmark() {
+  if (!data || mapScale <= 0) return;
+  const dlg = $('bmDlg'), input = $('bmName'), note = $('bmNote'), save = $('bmSave');
+  input.value = '';
+  note.textContent = '';
+  save.textContent = 'Save';
+  let replaceName = null;               // Set once the user has been told the name is taken.
+  input.oninput = () => { replaceName = null; note.textContent = ''; save.textContent = 'Save'; };
+  save.onclick = (e) => {
+    const name = input.value.trim();
+    if (!name) { e.preventDefault(); note.textContent = 'Type a name.'; return; }
+    const taken = loadBookmarks().find((b) => b.name.toUpperCase() === name.toUpperCase());
+    if (taken && replaceName !== taken.name) {
+      e.preventDefault();
+      replaceName = taken.name;
+      note.textContent = `There is already a bookmark "${taken.name}". Tap Replace to save this view in its place.`;
+      save.textContent = 'Replace';
+    }
+  };
+  dlg.onclose = () => {
+    if (dlg.returnValue !== 'ok') return;
+    const name = input.value.trim();
+    if (!name) return;
+    computeTransform(W, H);
+    const a = screenToLatLon({ x: 0, y: 0 }), c = screenToLatLon({ x: W, y: H });
+    const list = loadBookmarks().filter((b) => b.name.toUpperCase() !== name.toUpperCase());
+    removeMark(name);
+    list.push({ name, minLon: Math.min(a.lon, c.lon), minLat: Math.min(a.lat, c.lat), maxLon: Math.max(a.lon, c.lon), maxLat: Math.max(a.lat, c.lat) });
+    if (saveBookmarks(list)) setStatus(`Bookmark "${name}" saved.`);
+    bookmarkSelected = name;
+    if (!$('bmPanel').hidden) fillBookmarksPanel();
+  };
+  $('bmCancel').onclick = () => dlg.close('cancel');   // Not a submit button, so Enter saves.
+  dlg.returnValue = '';
+  dlg.showModal();
+  input.focus();
+}
+
+
+// ---- Mark Here (as DrawMapPC2): the Bookmarks panel's Mark Here saves the view under the next
+// number and marks the center of the map with that number in a red circle.  The numbers go up
+// from one visit to the next: the next number is kept with the marks in this browser.
+let marks = { next: 1, points: {} };    // points: {name: [lon, lat]}.
+function marksKey() { return bookmarkKey.replace(/^drawmap\.bookmarks:/, 'drawmap.marks:'); }
+function markNumber(name) { return /^\d+$/.test(name) ? Number(name) : 0; }
+function loadMarks() {
+  let m = {};
+  try { m = JSON.parse(localStorage.getItem(marksKey()) || '{}') || {}; } catch { m = {}; }
+  const points = {};
+  if (m.points && typeof m.points === 'object') {
+    for (const [name, p] of Object.entries(m.points)) if (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) points[name] = p;
+  }
+  let next = Number.isInteger(m.next) && m.next > 0 ? m.next : 1;
+  for (const name of Object.keys(points)) next = Math.max(next, markNumber(name) + 1);   // Never below a number used.
+  marks = { next, points };
+}
+function saveMarks() {
+  try { localStorage.setItem(marksKey(), JSON.stringify(marks)); } catch { /* The bookmark is saved; only its dot is lost. */ }
+}
+/** A bookmark deleted or replaced: its mark goes too. */
+function removeMark(name) {
+  const key = Object.keys(marks.points).find((k) => k.toUpperCase() === name.toUpperCase());
+  if (key === undefined) return;
+  delete marks.points[key];
+  saveMarks();
+  invalidate();
+}
+function markHere() {
+  if (!data || mapScale <= 0) return;
+  const list = loadBookmarks();
+  let n = marks.next;
+  while (list.some((b) => b.name === String(n))) n++;
+  const name = String(n);
+  computeTransform(W, H);
+  const a = screenToLatLon({ x: 0, y: 0 }), c = screenToLatLon({ x: W, y: H }), mid = screenToLatLon({ x: W / 2, y: H / 2 });
+  list.push({ name, minLon: Math.min(a.lon, c.lon), minLat: Math.min(a.lat, c.lat), maxLon: Math.max(a.lon, c.lon), maxLat: Math.max(a.lat, c.lat) });
+  if (!saveBookmarks(list)) return;
+  marks.points[name] = [mid.lon, mid.lat];
+  marks.next = n + 1;
+  saveMarks();
+  bookmarkSelected = name;
+  if (!$('bmPanel').hidden) fillBookmarksPanel();
+  setStatus(`Mark ${name} saved at the center of the map.`);
+  invalidate();
+}
+/** Each mark: its number in white on a red circle with a white edge. */
+function drawMarks() {
+  const names = Object.keys(marks.points);
+  if (names.length === 0 || mapScale <= 0) return;
+  ctx.save();
+  ctx.font = uiFont(1.1, true);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textH = 16 * dpr;
+  for (const name of names) {
+    const [lon, lat] = marks.points[name];
+    const s = toScreen(lon, lat), x = s.x + dragOffset.x, y = s.y + dragOffset.y;
+    const r = Math.max(ctx.measureText(name).width, textH) / 2 + 3 * dpr;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r, 0, 0, 2 * Math.PI);
+    ctx.fillStyle = '#ff0000';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2 * dpr;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    uprightAt(x, y, () => ctx.fillText(name, x, y + dpr));
+  }
+  ctx.restore();
+}
+
+/** Show the bookmark's area, as large as it fits in the map. */
+function zoomToBookmark(bm) {
+  if (!data) return;
+  computeTransform(W, H);
+  const w = (bm.maxLon - bm.minLon) * cosLat * mapScale, h = (bm.maxLat - bm.minLat) * mapScale;   // Its size now, in pixels.
+  if (!(w > 0 && h > 0)) return;
+  centerLon = (bm.minLon + bm.maxLon) / 2;
+  centerLat = (bm.minLat + bm.maxLat) / 2;
+  setZoom(zoomFactor * Math.min(W / w, H / h));
+  setStatus(`Bookmark "${bm.name}"`);
+}
+
+// ---- Tools: the drop-down list of ID, MapTips, Bookmarks, the layer order and the help ----
+function closeToolsMenu() {
+  ui.toolsMenu.hidden = true;
+  for (const w of ui.toolsMenu.querySelectorAll('.subWrap.open')) w.classList.remove('open');
+  ui.tools.setAttribute('aria-expanded', 'false');
+}
+ui.tools.onclick = () => {
+  if (!ui.toolsMenu.hidden) { closeToolsMenu(); return; }
+  ui.toolsMenu.hidden = false;
+  ui.tools.setAttribute('aria-expanded', 'true');
+};
+// MapTips: a tap opens (or closes) its entries below it.
+for (const w of ui.toolsMenu.querySelectorAll('.subWrap')) {
+  w.querySelector('.subHead').onclick = (e) => e.currentTarget.setAttribute('aria-expanded', String(w.classList.toggle('open')));
+}
+ui.bookmarks.onclick = openBookmarksPanel;
+$('bmPanelNew').onclick = newBookmark;
+$('bmPanelMark').onclick = markHere;
+$('bmPanelDelete').onclick = deleteBookmark;
+$('bmPanelCancel').onclick = closeToolWin;
+$('bmPanelClose').onclick = closeToolWin;
+
+// ======================================================================================
+// Tools stay on until Esc, their Cancel button, choosing them again, or choosing another tool.
+// Map tools (Window, Drag, ID) stay on after each use.  Window tools (Name, Bookmarks) stay open
+// beside the map after each pick, ready for the next one.  Only one tool is on at a time.  Zoom, pan,
+// <Prev and Next> leave the tool on, and so do the Least and Most popular lists.
+let toolWin = null;                     // The open window tool: {el, button, close}, or null.
+
+/** Note el as the open window tool of button (choosing button again or another tool closes it). */
+function openToolWin(el, button, close) {
+  closeToolWin();
+  toolWin = { el, button, close };
+  button.setAttribute('aria-pressed', 'true');
+}
+
+/** Close the open window tool (First Name, Bookmarks); true if one was open. */
+function closeToolWin() {
+  if (!toolWin) return false;
+  const w = toolWin;
+  toolWin = null;
+  w.button.setAttribute('aria-pressed', 'false');
+  w.close();
+  return true;
+}
+
+/** End every tool except keep's (the toolbar button or Tools item just chosen; its own click turned it on or off). */
+function endOtherTools(keep) {
+  if (idMode && keep !== ui.id) setIdMode(false);
+  if (dragMode && keep !== ui.drag) setDragMode(false);
+  if (zoomWindowMode && keep !== ui.zoomWindow) setZoomWindowMode(false);
+  if (toolWin && toolWin.button !== keep) closeToolWin();
+  if (rotateMode && keep !== ui.rotate) setRotateMode(false);
+}
+
+/** A round step (1, 2 or 5 times a power of 10) of about range / count. */
+function niceStep(range, count) {
+  if (range <= 0) return 1;
+  const raw = range / count, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 5, 10]) if (raw <= m * p) return m * p;
+  return 10 * p;
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('#toolsWrap')) return;
+  if (!ui.toolsMenu.hidden) closeToolsMenu();
+});
+
+async function chooseFolder() {
+  if (canPickFolder) {
+    let folder;
+    try {
+      folder = await pickFolder();
+    } catch (err) {
+      if (err.name !== 'AbortError') showMessage('DrawMap', 'The folder cannot be opened: ' + err.message);
+      return;
+    }
+    await openFolder(folder);
+  } else {
+    $('folderInput').click();
+  }
+}
+$('btnStartOpen').onclick = chooseFolder;
+$('folderInput').onchange = (e) => {
+  if (e.target.files.length > 0) openFolder(folderFromFileList(e.target.files));
+  e.target.value = '';
+};
+
+/** Open a sample data set published with the page (data/<name>/). */
+async function openSample(name) {
+  let folder;
+  try {
+    folder = sampleFolder(name);
+    await folder.list();
+  } catch (err) {
+    showMessage('DrawMap', `The sample data "${name}" cannot be opened: ${err.message}`);
+    return;
+  }
+  await openFolder(folder);
+}
+$('btnSample').onclick = () => openSample('us');
+
+
+new ResizeObserver(invalidate).observe($('mapArea'));
+window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.('change', invalidate);
+
+// ---- Start: reopen the folder of the last visit if the browser allows it. ----
+async function start() {
+  setZoom(1);
+  $('browserNote').hidden = canPickFolder;
+  const params = new URLSearchParams(location.search);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (local && params.has('testdata')) {
+    const m = await import('./testhooks.js?v=1');
+    m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
+    return;
+  }
+  // ?data=<name> opens a sample data set published with the page (e.g. ?data=maine).
+  if (params.get('data')) {
+    await openSample(params.get('data'));
+    return;
+  }
+  const stored = await storedFolder();
+  if (!stored) return;
+  if (await stored.granted()) {
+    try { await openFolder(await stored.open()); return; } catch { /* Ask with the button below. */ }
+  }
+  const btn = $('btnReopen');
+  btn.textContent = `Open "${stored.name}" again`;
+  $('reopenRow').hidden = false;
+  btn.onclick = async () => {
+    try {
+      await openFolder(await stored.open());
+    } catch (err) {
+      showMessage('DrawMap', err.message);
+    }
+  };
+}
+
+
+// ======================================================================================
+// The Name button on the map (First Name): how popular a first name is, state by state (as MainForm.Names.vb
+// and MainForm.NamesChart.vb in DrawMapPC_Names2).
+//
+//   It works on the polygon layer with LAYERn_NAMES_FILE (namesworker.js reads that file, at the
+//   first use in a visit).  The window asks for a name, girls or boys, and a year or a range of years,
+//   and stays open:
+//
+//   1 Map:     the states are shaded light to dark in up to five groups with about the same number
+//              of states each; the legend gives each group's range.  The shade is the babies per
+//              10,000 of that sex (so big and small states compare fairly), the name's rank in the
+//              state, or the number of babies.  A gray state had fewer than 5 such babies in each
+//              year: the Social Security file leaves those out, so the number is not known (not 0).
+//   2 Details: a tap on a state shows its babies, rank and share.
+//   3 Trend:   Show opens a chart of every year in the file with the state at the center of the map, and
+//              while that is its only state the chart follows the map: move the map and it changes to
+//              the state now at the center.  A click on a state adds its line and ends the
+//              following; clicks on more states add theirs (up to six), a click on one of them takes
+//              it off.  The key gives each state's babies in the years shown on the map.  Each state
+//              keeps its color while it is in the chart and is outlined in that color on the map.
+//              Save CSV downloads the figures; Cancel closes the chart (the shading stays) until the
+//              next Show.
+//
+//   Names joined with + are added together as if they were one name (Catherine + Katherine).
+//   Changing any setting redraws the map at once.  Cancel, Esc or another tool ends First Name and
+//   gives the map its own colors back.
+const NAME_BOYS = 0, NAME_GIRLS = 1;
+const NAME_SHARE = 0, NAME_RANK = 1, NAME_COUNT = 2;
+// One hue, light to dark (a lighter shade = less popular); gray = too few to be in the file.
+const NAME_SHADES = ['#CCE3FD', '#84B9F3', '#338CED', '#1B64BE', '#0E3D7E'];
+const NAME_TOO_FEW = '#D0D0D0';
+const NAME_MAX_SERIES = 6;
+// The chart lines' colors, in this order: neighbors in the list can be told apart by color-blind readers too.
+const NAME_SERIES_COLORS = ['#257DE0', '#F47230', '#00B894', '#F2A600', '#EE7FAC', '#008A17'];
+const NAME_INK = 'rgb(25,25,25)';
+
+let nameLayer = -1;                 // The layer with NAMES_FILE (and the file found), or -1.
+let nameIdx = null;                 // From namesworker.js: {firstYear, lastYear, states, numNames, ...}.
+let nameReading = null;             // The names file being read (a Promise), or null.
+let nameStateOf = [];               // Per feature of the layer: its state in nameIdx.states, or -1.
+let namesOn = false;                // A name is shown on the map.
+let nameFill = null;                // Per feature: its shade (null = not filled).
+let nameLegend = [];                // The legend lines under the layer: {label, fill} (fill null = text only).
+let nameStats = [];                 // Per state of nameIdx: {count, total, rank}.
+let nameIds = [], nameTitle = '', nameSex = NAME_GIRLS, nameYear0 = 0, nameYear1 = 0, nameShow = NAME_COUNT;
+const NAME_START_FROM = 2000, NAME_START_TO = 2025;    // The years the window opens with the first time (kept within the names file's years).
+let nameLastText = '', nameLastFrom = NAME_START_FROM, nameLastTo = NAME_START_TO, nameFilling = false;
+let nameSeq = 0;                    // Raised with each search, so an older answer is dropped.
+const NAME_ALL_STATES = -2;          // In the chart: all the states added together (as in namesworker.js).
+let nameChart = [];                 // The states in the trend chart: {state, slot, years, parts}.
+let nameChartFollows = false;       // The chart shows the state at the center of the map (no state was clicked yet).
+let nameChartListed = false;        // It shows the state (or All) of a name clicked in the Least or Most popular list: Show replaces it.
+let nameFollowing = false, nameFollowedAt = '';    // Looking up the state at the center; the center last looked up.
+let nameTipBusy = false, nameTipNext = null;
+
+// ---- The names worker ----
+let namesWorker = null;
+const namesPending = new Map();
+let namesNextId = 1;
+function namesRequest(type, payload) {
+  if (!namesWorker) {
+    namesWorker = new Worker(new URL('./namesworker.js?v=1', import.meta.url), { type: 'module' });
+    namesWorker.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'progress') { ui.progress.value = m.percent; return; }
+      const p = namesPending.get(m.id);
+      if (!p) return;
+      namesPending.delete(m.id);
+      if (m.type.endsWith('Error')) p.reject(new Error(m.message)); else p.resolve(m);
+    };
+    namesWorker.onerror = (e) => console.error('Names worker error', e.message);
+  }
+  const id = namesNextId++;
+  return new Promise((resolve, reject) => {
+    namesPending.set(id, { resolve, reject });
+    namesWorker.postMessage({ ...payload, type, id });
+  });
+}
+
+/** After loading: First Name... is available when a polygon layer has LAYERn_NAMES_FILE and the file was found. */
+function setupNames() {
+  nameLayer = cfg.layers.findIndex((lc, k) => lc.namesFile && lc.namesDesc && /^POLYGON/.test(data.layers[k].shapeType));
+  const why = nameLayer >= 0 ? ''
+    : cfg.layers.some((lc) => lc.namesFile) ? 'The layer with NAMES_FILE must be a polygon layer of states' : 'Not set up in the config file (LAYERn_NAMES_FILE)';
+  ui.firstName.title = why || 'Shade the states by how popular a first name is; tap a state for its figures and its trend';
+  ui.least.title = why || 'List the names and their number of babies, the fewest first';
+  ui.most.title = why || 'List the names and their number of babies, the most first';
+  ui.compare.title = why || "Compare two girls' or two boys' names, year by year";
+}
+
+/** A new folder: First Name starts again (the names file is read again if it is another one). */
+function resetNames() {
+  if (toolWin && toolWin.button === ui.firstName) closeToolWin();
+  closeCompare();
+  closeNameList();
+  clearNames();
+  nameIdx = null;
+  nameReading = null;
+  nameStateOf = [];
+  nameLayer = -1;
+}
+
+/** Read the names file and the layer's state field, at the first use.  False if it failed (the message was shown). */
+async function readNames() {
+  if (nameIdx) return true;
+  if (!nameReading) {
+    const loaded = data;
+    nameReading = (async () => {
+      const lc = cfg.layers[nameLayer];
+      ui.progress.value = 0;
+      ui.progress.hidden = false;
+      setStatus(`Reading the names file ${lc.namesFile.split(/[\\/]/).pop()}...`);
+      try {
+        const idx = await namesRequest('load', { desc: lc.namesDesc });
+        const texts = (await request('featureTexts', { k: nameLayer, field: lc.namesField })).texts;
+        if (data !== loaded) return false;
+        const at = new Map(idx.states.map((s, i) => [s, i]));
+        const stateOf = texts.map((t) => (t === null ? -1 : at.has(t.trim().toUpperCase()) ? at.get(t.trim().toUpperCase()) : -1));
+        if (!stateOf.some((s) => s >= 0)) throw new Error(`${lc.name}: no value of the field ${lc.namesField} is a state of the names file.`);
+        nameIdx = idx;
+        nameStateOf = stateOf;
+        setStatus(`${idx.numNames.toLocaleString()} names, ${idx.firstYear} to ${idx.lastYear}, read in ${(Math.max(0.1, idx.ms / 1000)).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s.`);
+        return true;
+      } catch (err) {
+        if (data === loaded) { setStatus(loadStatus); showMessage('First Name', err.message); }
+        return false;
+      } finally {
+        ui.progress.hidden = true;
+        nameReading = null;
+      }
+    })();
+  }
+  return nameReading;
+}
+
+/** The Name button: open the window over the top of the map.  Show puts it away, so the map and
+ *  the chart have the room; the button brings it back, and puts it away again, while a name is shown.  Cancel (or End) ends
+ *  First Name.  quiet: a name was tapped in a list, so the window does not show and no keyboard opens. */
+async function openFirstName(quiet = false) {
+  if (!data || nameLayer < 0) return;
+  if (toolWin && toolWin.button === ui.firstName) {
+    const p = $('fnPanel');
+    if (!namesOn) { closeToolWin(); return; }
+    p.hidden = !p.hidden;
+    if (!p.hidden) closeCompare();
+    return;
+  }
+  if (!quiet) { closeCompare(); parkNameList(); }
+  endOtherTools(ui.firstName);
+  const panel = $('fnPanel'), input = $('fnText');
+  input.value = nameLastText;
+  $(nameSex === NAME_GIRLS ? 'fnGirls' : 'fnBoys').checked = true;
+  $('fnShow').selectedIndex = nameShow;
+  for (const id of ['fnFrom', 'fnTo', 'fnGo']) $(id).disabled = true;
+  $('fnFrom').value = nameLastFrom;
+  $('fnTo').value = nameLastTo;
+  $('fnInfo').textContent = 'Reading the names file...';
+  openToolWin(panel, ui.firstName, () => {
+    panel.hidden = true;
+    nameLastText = input.value;
+    clearNames();
+    if (nameListParked()) closeNameList();
+    canvas.focus();
+  });
+  panel.hidden = quiet;
+  if (!quiet) { input.focus(); input.select(); }
+  if (!(await readNames())) { if (toolWin && toolWin.el === panel) closeToolWin(); return; }
+  if (!toolWin || toolWin.el !== panel) return;              // Closed meanwhile.
+  setNameYearRange('fn');
+  $('fnInfo').textContent = `${nameIdx.numNames.toLocaleString()} names, ${nameIdx.firstYear} to ${nameIdx.lastYear}.`;
+  $('fnGo').disabled = false;
+}
+
+/** The year in a box, kept within the file's years (other when it is not a number). */
+function nameYearIn(box, other) {
+  const v = Math.round(Number(box.value));
+  return Math.max(nameIdx.firstYear, Math.min(nameIdx.lastYear, box.value.trim() && Number.isFinite(v) ? v : other));
+}
+
+/** A year is being typed: it counts once it is a whole year of the file (the arrow keys always give one). */
+function nameYearTyped(win, first) {
+  const v = $(win + (first ? 'From' : 'To')).value;
+  if (/^\d{4}$/.test(v) && Number(v) >= nameIdx.firstYear && Number(v) <= nameIdx.lastYear) nameYearChanged(win, first);
+}
+
+/** A year was changed in the First Name window (win 'fn'), in the Least or Most popular list ('nl') or in Compare names ('cp'): the years are
+ *  kept in order, and the same in all of them.  While both are the same year, the first year takes the second along. */
+function nameYearChanged(win, first) {
+  if (nameFilling) return;
+  let from = nameYearIn($(win + 'From'), nameLastFrom), to = nameYearIn($(win + 'To'), nameLastTo);
+  if (first && (nameLastFrom === nameLastTo || from > to)) to = from;
+  if (!first && to < from) from = to;
+  putNameYears(from, to);
+  if (from === nameLastFrom && to === nameLastTo) return;    // Already shown.
+  nameLastFrom = from;
+  nameLastTo = to;
+  findName(false);
+  updateNameList();
+  showCompared();
+}
+
+/** Put the years in the First Name window and in the list. */
+function putNameYears(from, to) {
+  for (const win of ['fn', 'nl', 'cp']) {
+    for (const [id, year] of [[win + 'From', from], [win + 'To', to]]) if ($(id).value !== String(year)) $(id).value = year;
+  }
+}
+
+/** The names file has been read: let a window's boxes take its years. */
+function setNameYearRange(win) {
+  [nameLastFrom, nameLastTo] = currentNameYears();
+  for (const id of [win + 'From', win + 'To']) {
+    const n = $(id);
+    n.min = nameIdx.firstYear;
+    n.max = nameIdx.lastYear;
+    n.disabled = false;
+  }
+  putNameYears(nameLastFrom, nameLastTo);
+}
+
+/** Show the name in the window on the map.  asked: the Show button (listPlace: a name chosen in the Least or Most popular
+ *  list, which keeps the keyboard, and the state the list is for or NAME_ALL_STATES); otherwise a setting changed, which only matters once a name is shown. */
+async function findName(asked, listPlace = null) {
+  if (nameFilling || !nameIdx || (!asked && !namesOn)) return;
+  const problem = await setName(asked ? $('fnText').value : nameTitle, $('fnGirls').checked ? NAME_GIRLS : NAME_BOYS,
+    nameYearIn($('fnFrom'), nameLastFrom), nameYearIn($('fnTo'), nameLastTo), $('fnShow').selectedIndex);
+  if (problem === null) return;                              // A newer search came meanwhile.
+  $('fnInfo').textContent = problem || await nameSummary();
+  if (asked && !problem) {                                   // The map and the chart get the room, and the keyboard goes.
+    document.activeElement?.blur();
+    $('fnPanel').hidden = true;
+  } else if (problem && listPlace !== null) showMessage('First Name', problem);
+  showNameBar();
+  if (!problem && asked) { if (listPlace === null) startNameChart(); else startListedChart(listPlace); }
+}
+
+/** The bar under the map while a name is shown: its summary, and the key of the shades (the legend is folded on a phone). */
+function showNameBar() {
+  const bar = $('nameBar');
+  bar.hidden = !namesOn;
+  if (!namesOn) return;
+  $('nbText').textContent = $('fnInfo').textContent;
+  $('nbList').hidden = !nameListParked();
+  const what = document.createElement('span');
+  what.textContent = nameMeasureText() + ':';
+  $('nbKey').replaceChildren(what, ...nameLegend.filter((l) => l.fill).map((l) => {
+    const s = document.createElement('span'), box = document.createElement('i');
+    box.style.background = l.fill;
+    s.append(box, l.label);
+    return s;
+  }));
+}
+
+/** Look up the name(s) and shade the map.  Returns '' or why nothing changed (null: dropped for a newer search). */
+async function setName(text, sex, y0, y1, show) {
+  const asked = text.split(/[+,]/).map((t) => t.trim()).filter((t) => t.length > 0);
+  if (asked.length === 0) return 'Type a first name.';
+  const seq = ++nameSeq;
+  const look = await namesRequest('lookup', { names: asked });
+  if (seq !== nameSeq) return null;
+  if (look.unknown.length) return `Not in the names file: ${look.unknown.join(', ')}.  It has only names given to 5 or more babies in a state in one year.`;
+  const res = await namesRequest('stats', { ids: look.ids, sex, y0, y1 });
+  if (seq !== nameSeq || !toolWin || toolWin.button !== ui.firstName) return null;
+  nameIds = look.ids;
+  nameTitle = look.spelled.join(' + ');
+  nameSex = sex; nameYear0 = y0; nameYear1 = y1; nameShow = show;
+  nameStats = res.stats;
+  shadeStates();
+  namesOn = true;
+  if (!isLayerVisible(nameLayer)) toggleLayer(nameLayer);     // Turned off in the legend: on again, or nothing would show.
+  hideMapTip();
+  invalidate();
+  for (const s of nameChart.slice()) {                        // The chart follows the name.
+    const years = (await namesRequest('years', { ids: nameIds, sex: nameSex, state: s.state })).years;
+    if (nameIds !== look.ids) return null;                  // A newer search takes over.
+    s.years = years;
+  }
+  updateNameChart();
+  invalidate();
+  return '';
+}
+
+function nameValue(st, show = nameShow) { return show === NAME_RANK ? st.rank : show === NAME_COUNT ? st.count : (st.total > 0 ? st.count * 10000 / st.total : 0); }
+function nameSexWord() { return nameSex === NAME_GIRLS ? 'girls' : 'boys'; }
+function nameYearsText() { return String(nameYear0) + (nameYear1 > nameYear0 ? '-' + nameYear1 : ''); }
+function nameMeasureText() { return nameShow === NAME_RANK ? 'Rank among ' + nameSexWord() : nameShow === NAME_COUNT ? 'Number of babies' : 'Babies per 10,000 ' + nameSexWord(); }
+/** A number with N decimals, with commas. */
+function nameNum(v, decimals) { return v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }); }
+/** A share with as many decimals as its size needs. */
+function nameShareText(v) { return nameNum(v, v >= 10 ? 1 : 2); }
+function namePer10000(st) { return st.total > 0 ? st.count * 10000 / st.total : 0; }
+
+/** The highest value of each group: values (in order) split in up to groups parts of about the same size. */
+function nameGroups(values, groups) {
+  const tops = [];
+  if (!values.length) return tops;
+  for (let k = 1; k <= groups; k++) {
+    const v = values[Math.max(0, Math.ceil(values.length * k / groups) - 1)];
+    if (!tops.length || v > tops[tops.length - 1]) tops.push(v);
+  }
+  return tops;
+}
+
+/** nameFill and nameLegend from nameStats: the states on the map that have the name, in up to five groups of about the same size. */
+function shadeStates() {
+  const onMap = [...new Set(nameStateOf.filter((s) => s >= 0))];
+  const values = onMap.filter((s) => nameStats[s].count > 0).map((s) => nameValue(nameStats[s])).sort((a, b) => a - b);
+  const tops = nameGroups(values, NAME_SHADES.length), n = tops.length;
+  const shadeOf = (group) => {
+    // Spread over the shades; a rank is the other way round (1 is the darkest).
+    const shade = n === 1 ? 2 : Math.round(group * (NAME_SHADES.length - 1) / (n - 1));
+    return NAME_SHADES[nameShow === NAME_RANK ? NAME_SHADES.length - 1 - shade : shade];
+  };
+  nameFill = nameStateOf.map((s) => {
+    if (s < 0 || nameStats[s].total === 0) return null;      // No data for this place.
+    if (nameStats[s].count === 0) return NAME_TOO_FEW;
+    const v = nameValue(nameStats[s]);
+    return shadeOf(tops.findIndex((t) => v <= t));
+  });
+  nameVersion++;                                             // The map is drawn again with the new shades.
+  const title = nameTitle.length > 40 ? nameTitle.slice(0, 39) + '...' : nameTitle;
+  nameLegend = [{ label: `${title}, ${nameSexWord()}, ${nameYearsText()}`, fill: null }, { label: nameMeasureText(), fill: null }];
+  const dec = nameShow !== NAME_SHARE ? 0 : values.length && values[values.length - 1] < 10 ? 2 : 1;
+  const rows = [];
+  for (let k = 0; k < n; k++) {
+    const under = k === 0 ? -Infinity : tops[k - 1];
+    const lo = nameNum(values.find((v) => v > under), dec), hi = nameNum(tops[k], dec);
+    rows.push({ fill: shadeOf(k), label: lo === hi ? lo : `${lo} - ${hi}` });
+  }
+  if (nameShow !== NAME_RANK) rows.reverse();                 // The most popular first.
+  nameLegend.push(...rows);
+  if (onMap.some((s) => nameStats[s].total > 0 && nameStats[s].count === 0)) {
+    nameLegend.push({ fill: NAME_TOO_FEW, label: 'Fewer than 5' + (nameYear1 > nameYear0 ? ' in every year' : '') });
+  }
+}
+
+/** The window's text about the name shown: the whole country (every state in the file), and the top state. */
+async function nameSummary() {
+  const shown = nameStats.map((_, s) => s).filter((s) => nameStats[s].count > 0);
+  if (!shown.length) {
+    const other = (await namesRequest('stats', { ids: nameIds, sex: 1 - nameSex, y0: nameYear0, y1: nameYear1 })).stats.some((st) => st.count > 0);
+    return `No state has 5 or more ${nameSexWord()} named ${nameTitle} in ${nameYear1 > nameYear0 ? 'any year of ' : ''}${nameYearsText()}.` +
+      (other ? `  There are ${nameSex === NAME_GIRLS ? 'boys' : 'girls'} with the name.` : '  Try other years.');
+  }
+  let top, topText;
+  if (nameShow === NAME_RANK) {
+    top = shown.slice().sort((a, b) => nameStats[a].rank - nameStats[b].rank || namePer10000(nameStats[b]) - namePer10000(nameStats[a]))[0];
+    topText = 'rank ' + nameNum(nameStats[top].rank, 0);
+  } else if (nameShow === NAME_COUNT) {
+    top = shown.slice().sort((a, b) => nameStats[b].count - nameStats[a].count)[0];
+    topText = nameNum(nameStats[top].count, 0) + ' babies';
+  } else {
+    top = shown.slice().sort((a, b) => namePer10000(nameStats[b]) - namePer10000(nameStats[a]))[0];
+    topText = nameShareText(namePer10000(nameStats[top])) + ' per 10,000';
+  }
+  let t = `${nameTitle}, ${nameSexWord()}, ${nameYearsText()}: ${nameNum(shown.reduce((s, i) => s + nameStats[i].count, 0), 0)} babies in ${shown.length} of the ` +
+    `${nameStats.filter((st) => st.total > 0).length} states in the file. Highest: ${nameIdx.states[top]} (${topText}).`;
+  const onMap = new Set(nameStateOf);
+  const offMap = shown.filter((s) => !onMap.has(s)).map((s) => nameIdx.states[s]);
+  if (offMap.length > 0 && offMap.length <= 6) t += `  Not on this map: ${offMap.join(', ')}.`;
+  if (!isLayerVisible(nameLayer)) t += '  Check the states layer in the legend to see them.';
+  return t;
+}
+
+/** First Name ends: the map gets its own colors back and the chart closes. */
+function clearNames() {
+  closeNameChart();
+  nameSeq++;
+  if (!namesOn) return;
+  namesOn = false;
+  nameFill = null;
+  nameVersion++;
+  nameLegend = [];
+  hideMapTip();
+  clearTimeout(nameTapTimer);
+  showNameBar();
+  invalidate();
+}
+
+/** The figures of a state, for the box under the mouse (lines joined with \n). */
+function nameTipText(state) {
+  if (state < 0 || nameStats[state].total === 0) return 'No name data here';
+  const st = nameStats[state];
+  const what = `\n${nameTitle}, ${nameSexWord()}, ${nameYearsText()}`;
+  if (st.count === 0) return `${nameIdx.states[state]}: fewer than 5 babies${nameYear1 > nameYear0 ? ' in every year' : ''}${what}`;
+  return `${nameIdx.states[state]}: ${nameNum(st.count, 0)} babies, rank ${nameNum(st.rank, 0)}\n${nameShareText(namePer10000(st))} per 10,000 ${nameSexWord()}${what}`;
+}
+
+/** The state feature of the names layer at a Lat/Lon, or -1 (a state not in the names file counts as none). */
+async function stateFeatureAt(lon, lat) {
+  const f = (await request('polygonAt', { k: nameLayer, view: { kx: 1, ky: 1, ox: 0, oy: 0 }, x: lon, y: -lat })).feature;
+  return f >= 0 && nameStateOf[f] >= 0 ? f : -1;
+}
+
+/** The feature of the names layer under map-frame position p, or -1. */
+async function nameFeatureAt(p) {
+  if (!isLayerDrawn(nameLayer)) return -1;
+  computeTransform(W, H);
+  return (await request('polygonAt', { k: nameLayer, view: currentView(0, { x: 0, y: 0 }), x: p.x, y: p.y })).feature;
+}
+
+/** The mouse over the map while a name is shown: the box with the state's figures. */
+function updateNameTip(p) {
+  if (nameTipBusy) { nameTipNext = p; return; }
+  nameTipBusy = true;
+  const key = mapTipViewKey(), gen = mapTipGen;
+  nameFeatureAt(p).then((f) => {
+    if (!namesOn || gen !== mapTipGen || key !== mapTipViewKey() || dragging || rotating) return;
+    if (f < 0) { if (mapTip) { mapTip = null; invalidate(); } return; }
+    const s = fromFrame(p), text = nameTipText(nameStateOf[f]);
+    if (mapTip && mapTip.text === text && mapTip.x === s.x && mapTip.y === s.y) return;
+    mapTip = { text, x: s.x, y: s.y, key, lift: 12 * dpr, back: 'rgba(255,255,255,0.92)' };
+    invalidate();
+  }).catch(() => {}).finally(() => {
+    nameTipBusy = false;
+    if (nameTipNext) { const q = nameTipNext; nameTipNext = null; if (namesOn) updateNameTip(q); }
+  });
+}
+
+/** The line of a state for the chart, in the first color not in use; null if the name changed or First Name ended meanwhile. */
+async function nameSeriesOf(state) {
+  const ids = nameIds;                                       // A new list with each search.
+  const features = nameStateOf.map((s, i) => (s === state ? i : -1)).filter((i) => i >= 0);
+  const [years, parts] = await Promise.all([
+    namesRequest('years', { ids: nameIds, sex: nameSex, state }).then((r) => r.years),
+    request('featureParts', { k: nameLayer, features }).then((r) => r.parts),
+  ]);
+  return ids === nameIds && namesOn ? { state, slot: 0, years, parts } : null;
+}
+
+/** Show was pressed: the chart opens with the state at the center of the map (unless states were already clicked). */
+function startNameChart() {
+  if (nameChart.length > 0 && !nameChartFollows && !nameChartListed) return;
+  nameChartFollows = true;
+  nameChartListed = false;
+  nameFollowedAt = '';
+  followMapCenter();
+}
+
+/** A name was clicked in the Least or Most popular list: the chart shows the list's state (or NAME_ALL_STATES), so its count
+ *  is the one in the list.  With that in the chart already, the chart stays as it is (the name changed in it). */
+async function startListedChart(state) {
+  if (nameChart.some((s) => s.state === state)) return;
+  nameChartFollows = false;
+  const ids = nameIds, f = await stateFeatureAt(centerLon, centerLat);
+  if (ids !== nameIds || !namesOn) return;                   // Another name was chosen meanwhile.
+  if (f >= 0 && nameStateOf[f] === state) {                  // The state at the center: as after Show.
+    nameChart = [];
+    startNameChart();
+    return;
+  }
+  const s = await nameSeriesOf(state);
+  if (!s) return;
+  nameChart = [s];
+  nameChartListed = true;
+  openNameChart();
+  updateNameChart();
+}
+
+function nameStateText(state) { return state === NAME_ALL_STATES ? 'All' : nameIdx.states[state]; }
+
+/** The map moved, or a name was shown: the chart changes to the state now at the center of the map.
+ *  Where there is no state (the sea, Canada) it keeps the last one. */
+async function followMapCenter() {
+  if (nameFollowing) return;                                 // It looks again at the center when it is done.
+  nameFollowing = true;
+  try {
+    for (;;) {
+      const at = `${centerLon},${centerLat},${nameSeq}`;
+      if (!nameChartFollows || !namesOn || !data || at === nameFollowedAt || !isLayerDrawn(nameLayer)) return;
+      const f = await stateFeatureAt(centerLon, centerLat);
+      if (!nameChartFollows || !namesOn) return;
+      if (f >= 0 && !(nameChart.length === 1 && nameChart[0].state === nameStateOf[f])) {
+        const s = await nameSeriesOf(nameStateOf[f]);
+        if (!s) continue;                                    // The name changed: again.
+        if (!nameChartFollows) return;
+        nameChart = [s];
+        openNameChart();
+        updateNameChart();
+      }
+      nameFollowedAt = at;
+    }
+  } finally {
+    nameFollowing = false;
+  }
+}
+
+/** A click on the map while a name is shown: the state there goes in the trend chart, or out of it. */
+async function nameClick(p) {
+  const f = await nameFeatureAt(p);
+  if (f < 0 || nameStateOf[f] < 0 || !namesOn) return;
+  const state = nameStateOf[f];
+  const at = nameChart.findIndex((s) => s.state === state);
+  const keepIt = nameChartFollows && nameChart.length === 1 && at === 0;
+  nameChartFollows = nameChartListed = false;                // The states in the chart are now the ones clicked.
+  let problem = '';
+  if (keepIt) {
+    // The state the chart opened with: a click keeps it there.
+  } else if (at >= 0) {
+    nameChart.splice(at, 1);
+  } else if (nameChart.length >= NAME_MAX_SERIES) {
+    problem = `The chart holds ${NAME_MAX_SERIES} states.  Tap one of them on the map to take it off, or Clear.`;
+  } else {
+    const s = await nameSeriesOf(state);
+    if (!s || nameChart.length >= NAME_MAX_SERIES || nameChart.some((o) => o.state === state)) return;
+    while (nameChart.some((o) => o.slot === s.slot)) s.slot++;
+    nameChart.push(s);
+  }
+  if (nameChart.length > 0) openNameChart();
+  updateNameChart();
+  if (problem) $('fnChartInfo').textContent = problem;
+}
+
+function nameChartText() {
+  if (nameChartFollows) return "Follows the state at the middle of the map.  Tap states to compare them.";
+  return (nameChart.some((s) => s.state === NAME_ALL_STATES) ? 'All: the states added together.  ' : '') + 'Tap a state to add it, or again to take it off.  A gap: fewer than 5 babies.';
+}
+
+function openNameChart() {
+  const panel = $('fnChartPanel');
+  if (!panel.hidden) return;
+  panel.hidden = false;
+}
+
+function closeNameChart() {
+  $('fnChartPanel').hidden = true;
+  nameChartFollows = false;           // Closed: it stays closed until the next Show.
+  if (!nameChart.length && trendView.hover < 0) return;
+  nameChart = [];                     // The outlines on the map go too.
+  trendView.hover = -1;
+  invalidate();
+}
+
+function updateNameChart() {
+  if (!$('fnChartPanel').hidden) {
+    $('fnChartInfo').textContent = nameChartText();
+    drawNameChart();
+  }
+  invalidate();
+}
+
+/** The states in the chart, outlined in their colors on the map (with a white edge). */
+function drawNameStates() {
+  if (!namesOn || !nameChart.length || !isLayerDrawn(nameLayer)) return;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  for (const s of nameChart) {
+    ctx.beginPath();
+    for (const part of s.parts) {
+      for (let i = 0; i < part.length; i += 2) {
+        const q = toScreen(part[i], part[i + 1]);
+        if (i === 0) ctx.moveTo(q.x + dragOffset.x, q.y + dragOffset.y); else ctx.lineTo(q.x + dragOffset.x, q.y + dragOffset.y);
+      }
+    }
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 6 * dpr;
+    ctx.stroke();
+    ctx.strokeStyle = NAME_SERIES_COLORS[s.slot];
+    ctx.lineWidth = 3 * dpr;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** The charts on the screen: what the drawing below needs to know of each.  series: {state, slot, years, title (Compare names: the line's
+ *  name)}; y0, y1: the years in the pale band, and of the counts in the key; hover: the year under the mouse, or -1. */
+const trendView = {
+  canvas: $('fnChartCanvas'), emptyText: 'Tap a state on the map.', hover: -1,
+  get open() { return !$('fnChartPanel').hidden; }, get series() { return nameChart; }, get show() { return nameShow; }, get y0() { return nameYear0; }, get y1() { return nameYear1; },
+};
+function seriesText(s) { return s.title ?? nameStateText(s.state); }
+/** The same, short enough for the right edge of the chart. */
+function seriesShortText(s) { const t = seriesText(s); return t.length > 14 ? t.slice(0, 13) + '…' : t; }
+function seriesCount(s, y0, y1) { return s.years.slice(y0 - nameIdx.firstYear, y1 - nameIdx.firstYear + 1).reduce((sum, y) => sum + y.count, 0); }
+
+/** The babies of a line in the chart's years ("<5": too few in every year to be in the file). */
+function nameKeyCount(s, view = trendView) {
+  const n = seriesCount(s, view.y0, view.y1);
+  return n > 0 ? nameNum(n, 0) : '<5';
+}
+
+/** The chart's frame: plot area (device pixels), scales and number format. */
+function nameChartFrame(view, c, g, textH) {
+  const y0 = nameIdx.firstYear, y1 = nameIdx.lastYear, u = dpr;
+  const values = view.series.flatMap((s) => s.years.filter((st) => st.count > 0).map((st) => nameValue(st, view.show)));
+  const isRank = view.show === NAME_RANK;
+  const most = values.length ? Math.max(...values) : 1;
+  // The key: each state with its babies in the years shown on the map, on a second line where they do not fit on one.
+  const keys = [];
+  let keyX = 0, keyLine = 0;
+  for (const s of view.series) {
+    const text = `${seriesText(s)} (${nameKeyCount(s, view)})`, w = 21 * u + g.measureText(text).width;
+    if (keyX > 0 && keyX + w > c.width - 66 * u) { keyX = 0; keyLine++; }
+    keys.push({ s, text, x: keyX, line: keyLine });
+    keyX += w + 16 * u;
+  }
+  const keyH = (keyLine + 1) * textH;
+  const rows = Math.max(2, Math.min(5, Math.floor((c.height - keyH - textH - 28 * u) / (textH * 1.5))));   // Fewer grid lines in a low window, so their numbers do not touch.
+  let stepV = niceStep(most, rows);
+  if (view.show !== NAME_SHARE) stepV = Math.max(1, stepV);
+  const topV = Math.max(stepV, Math.ceil(most / stepV - 1e-9) * stepV);
+  const dec = view.show !== NAME_SHARE || stepV >= 1 ? 0 : stepV >= 0.1 ? 1 : stepV >= 0.01 ? 2 : 3;
+  const left = g.measureText(nameNum(topV, dec)).width + 14 * u;
+  const top = keyH + 16 * u, right = Math.max(...['WW', ...view.series.map(seriesShortText)].map((s) => g.measureText(s).width)) + 18 * u, bottom = textH + 12 * u;
+  const plot = { left, top, width: Math.max(10, c.width - left - right), height: Math.max(10, c.height - top - bottom) };
+  plot.right = plot.left + plot.width; plot.bottom = plot.top + plot.height;
+  return {
+    plot, keys, y0, y1, topV, stepV, dec, isRank,
+    px: (year) => plot.left + (year - y0) / Math.max(1, y1 - y0) * plot.width,
+    py: (v) => (isRank ? plot.top + (v - 1) / Math.max(1, topV - 1) * plot.height : plot.bottom - v / topV * plot.height),
+  };
+}
+
+function nameChartContext(c) {
+  const g = c.getContext('2d');
+  const fontPx = parseFloat(getComputedStyle(c).fontSize) || 13;
+  g.font = `${fontPx * dpr}px ${getComputedStyle(c).fontFamily}`;
+  g.textBaseline = 'top';
+  return { g, textH: fontPx * 1.25 * dpr };
+}
+
+function drawNameChart(view = trendView) {
+  const c = view.canvas;
+  if (!view.open || !nameIdx) return;
+  const d = window.devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(c.clientWidth * d));
+  c.height = Math.max(1, Math.round(c.clientHeight * d));
+  const { g, textH } = nameChartContext(c), u = dpr;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  if (!view.series.length) {
+    g.fillStyle = 'dimgray';
+    g.fillText(view.emptyText, 10 * u, 10 * u);
+    return;
+  }
+  const fr = nameChartFrame(view, c, g, textH), P = fr.plot;
+  const line = (x0, y0, x1, y1) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+  // The key: a short line and the state, across the top.
+  for (const k of fr.keys) {
+    const kx = P.left + k.x, ky = 6 * u + k.line * textH;
+    g.strokeStyle = NAME_SERIES_COLORS[k.s.slot];
+    g.lineWidth = 3 * u;
+    line(kx, ky + textH / 2, kx + 16 * u, ky + textH / 2);
+    g.fillStyle = NAME_INK;
+    g.fillText(k.text, kx + 21 * u, ky);
+  }
+  // The years searched (a band), the value lines and their labels, the year axis.
+  const b0 = Math.max(P.left, fr.px(view.y0 - 0.5)), b1 = Math.min(P.right, fr.px(view.y1 + 0.5));
+  if (view.y0 > fr.y0 || view.y1 < fr.y1) { g.fillStyle = '#F0F0F0'; g.fillRect(b0, P.top, Math.max(2 * u, b1 - b0), P.height); }
+  g.lineWidth = 1;
+  for (let k = 0; k <= Math.round(fr.topV / fr.stepV); k++) {
+    const v = fr.isRank && k === 0 ? 1 : k * fr.stepV;
+    if (fr.isRank && k > 0 && v <= 1) continue;
+    const y = Math.round(fr.py(v)) + 0.5;
+    g.strokeStyle = '#E7E7E7';
+    line(P.left, y, P.right, y);
+    const t = nameNum(v, fr.dec);
+    g.fillStyle = '#666';
+    g.fillText(t, P.left - 6 * u - g.measureText(t).width, y - textH / 2);
+  }
+  g.strokeStyle = '#C2C2C2';
+  line(P.left, Math.round(P.bottom) + 0.5, P.right, Math.round(P.bottom) + 0.5);
+  const yearStep = Math.max(1, niceStep(fr.y1 - fr.y0, Math.max(2, Math.floor(P.width / (g.measureText('0000').width * 2.5)))));
+  for (let y = Math.ceil(fr.y0 / yearStep) * yearStep; y <= fr.y1; y += yearStep) {
+    const x = Math.round(fr.px(y)) + 0.5;
+    line(x, P.bottom, x, P.bottom + 4 * u);
+    const t = String(y);
+    g.fillStyle = '#666';
+    g.fillText(t, x - g.measureText(t).width / 2, P.bottom + 6 * u);
+  }
+  // The lines, with a gap where the name has no figure (fewer than 5 that year).
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  for (const s of view.series) {
+    g.strokeStyle = g.fillStyle = NAME_SERIES_COLORS[s.slot];
+    g.lineWidth = 2 * u;
+    let run = [];
+    for (let i = 0; i <= s.years.length; i++) {
+      if (i < s.years.length && s.years[i].count > 0) { run.push([fr.px(fr.y0 + i), fr.py(nameValue(s.years[i], view.show))]); continue; }
+      if (run.length > 1) { g.beginPath(); g.moveTo(run[0][0], run[0][1]); for (const q of run.slice(1)) g.lineTo(q[0], q[1]); g.stroke(); }
+      if (run.length === 1) { g.beginPath(); g.arc(run[0][0], run[0][1], 2.5 * u, 0, 2 * Math.PI); g.fill(); }
+      run = [];
+    }
+  }
+  drawNameChartEnds(view, g, fr, textH);
+  if (view.hover >= fr.y0 && view.hover <= fr.y1) drawNameChartYear(view, g, fr, c.width, textH);
+}
+
+/** The state at the right end of each line that reaches the last years, moved apart so they do not overlap. */
+function drawNameChartEnds(view, g, fr, textH) {
+  const u = dpr, P = fr.plot, ends = [];
+  for (const s of view.series) {
+    let last = -1;
+    for (let i = s.years.length - 1; i >= 0; i--) if (s.years[i].count > 0) { last = i; break; }
+    if (last >= 0 && last >= s.years.length - 3) ends.push({ s, y: fr.py(nameValue(s.years[last], view.show)) - textH / 2 });
+  }
+  if (!ends.length) return;
+  ends.sort((a, b) => a.y - b.y);
+  const gap = textH * 0.9, ys = ends.map((e) => e.y);
+  for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + gap);
+  ys[ys.length - 1] = Math.min(ys[ys.length - 1], P.bottom - textH * 0.6);
+  for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - gap);
+  ends.forEach((e, i) => {
+    g.fillStyle = NAME_SERIES_COLORS[e.s.slot];
+    g.beginPath(); g.arc(P.right + 6.5 * u, ys[i] + textH / 2, 2.5 * u, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = NAME_INK;
+    g.fillText(seriesShortText(e.s), P.right + 11 * u, ys[i]);
+  });
+}
+
+/** The mouse on the chart: a line at its year, a dot on each line, and the year's figures in a box. */
+function drawNameChartYear(view, g, fr, width, textH) {
+  const u = dpr, P = fr.plot, hx = Math.round(fr.px(view.hover)) + 0.5;
+  g.strokeStyle = 'rgb(120,120,120)';
+  g.lineWidth = 1;
+  g.beginPath(); g.moveTo(hx, P.top); g.lineTo(hx, P.bottom); g.stroke();
+  const rows = [{ text: String(view.hover), slot: -1 }];
+  for (const s of view.series) {
+    const st = s.years[view.hover - nameIdx.firstYear];
+    let t = seriesText(s) + '  ';
+    if (st.total === 0) t += 'no data';
+    else if (st.count === 0) t += 'fewer than 5';
+    else {
+      t += view.show === NAME_SHARE ? nameShareText(namePer10000(st)) : nameNum(nameValue(st, view.show), 0);
+      const cy = fr.py(nameValue(st, view.show));
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(hx, cy, 6 * u, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = NAME_SERIES_COLORS[s.slot]; g.beginPath(); g.arc(hx, cy, 4 * u, 0, 2 * Math.PI); g.fill();
+    }
+    rows.push({ text: t, slot: s.slot });
+  }
+  const w = Math.max(...rows.map((r) => g.measureText(r.text).width)) + 26 * u, h = rows.length * textH * 1.1 + 8 * u;
+  const bx = hx + 10 * u + w <= width ? hx + 10 * u : Math.max(0, hx - 10 * u - w), by = P.top + 2 * u;
+  g.fillStyle = 'rgba(255,255,255,0.94)';
+  g.fillRect(bx, by, w, h);
+  g.strokeStyle = 'rgb(150,150,150)';
+  g.strokeRect(Math.round(bx) + 0.5, Math.round(by) + 0.5, Math.round(w), Math.round(h));
+  rows.forEach((r, i) => {
+    const ry = by + 4 * u + i * textH * 1.1;
+    if (r.slot >= 0) {
+      g.strokeStyle = NAME_SERIES_COLORS[r.slot];
+      g.lineWidth = 3 * u;
+      g.beginPath(); g.moveTo(bx + 6 * u, ry + textH / 2); g.lineTo(bx + 16 * u, ry + textH / 2); g.stroke();
+      g.lineWidth = 1;
+    }
+    g.fillStyle = NAME_INK;
+    g.fillText(r.text, bx + (r.slot >= 0 ? 20 : 6) * u, ry);
+  });
+}
+
+function nameChartPointer(view, e) {
+  if (!view.series.length || !nameIdx) return;
+  const c = view.canvas, r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const { g, textH } = nameChartContext(c);
+  const fr = nameChartFrame(view, c, g, textH), x = (e.clientX - r.left) * d, span = fr.y1 - fr.y0;
+  const year = x < fr.plot.left - 4 * dpr || x > fr.plot.right + 4 * dpr ? -1
+    : fr.y0 + Math.max(0, Math.min(span, Math.round((x - fr.plot.left) / fr.plot.width * span)));
+  if (year === view.hover) return;
+  view.hover = year;
+  drawNameChart(view);
+}
+
+/** Save CSV: every year of each state in the chart, as a download. */
+function saveNameCsv() {
+  if (!nameChart.length) return;
+  let s = 'Name,Sex,State,Year,Babies,Per_10000,Rank\r\n';
+  const q = (t) => (/[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
+  for (const ser of nameChart) {
+    ser.years.forEach((st, i) => {
+      s += `${q(nameTitle)},${nameSex === NAME_GIRLS ? 'F' : 'M'},${nameStateText(ser.state)},${nameIdx.firstYear + i}`;
+      s += st.count === 0 ? ',,,\r\n' : `,${st.count},${namePer10000(st).toFixed(4)},${st.rank}\r\n`;
+    });
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([s], { type: 'text/csv' }));
+  a.download = 'DrawMap_FirstName.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+ui.firstName.onclick = () => openFirstName();
+$('fnGo').onclick = (e) => { e.preventDefault(); findName(true); };
+$('fnText').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); findName(true); } };
+$('nbList').onclick = () => { if (nameListParked()) unparkNameList(); };
+$('nbEnd').onclick = closeToolWin;
+$('fnGirls').onchange = $('fnBoys').onchange = () => findName(false);
+$('fnShow').onchange = () => findName(false);
+for (const win of ['fn', 'nl', 'cp']) {
+  $(win + 'From').oninput = () => nameYearTyped(win, true);
+  $(win + 'To').oninput = () => nameYearTyped(win, false);
+  $(win + 'From').onchange = () => nameYearChanged(win, true);
+  $(win + 'To').onchange = () => nameYearChanged(win, false);
+}
+$('fnCancel').onclick = closeToolWin;
+$('fnClose').onclick = closeToolWin;
+$('fnChartCanvas').addEventListener('pointermove', (e) => nameChartPointer(trendView, e));
+$('fnChartCanvas').addEventListener('pointerdown', (e) => nameChartPointer(trendView, e));
+$('fnChartCanvas').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && trendView.hover >= 0) { trendView.hover = -1; drawNameChart(); } });
+$('fnChartClear').onclick = () => { nameChartFollows = false; nameChart = []; trendView.hover = -1; updateNameChart(); };
+$('fnChartSave').onclick = saveNameCsv;
+$('fnChartCancel').onclick = () => { closeNameChart(); canvas.focus(); };
+new ResizeObserver(() => drawNameChart()).observe($('fnChartCanvas'));
+
+// ======================================================================================
+// The three buttons on the map, at its upper left corner (as MainForm.NameButtons.vb in DrawMapPC_Names2):
+//
+//   Name            The First Name window (above).
+//   Least popular   A list of every name with its number of babies, the fewest first.
+//   Most popular    The same list, the most first.
+//
+//   The lists use the years of the First Name window (2000 to 2025 until they are changed) and change
+//   with them.  They start with the state at the center of the map (All, the states added together,
+//   where there is none); the box at the top picks another.  Name above the list sorts it by name, A-Z,
+//   and Z-A when clicked again; Count sorts it by the counts, and the other way round when
+//   clicked again.  Opening the list again, or changing between Least and Most popular, starts with that list's own order.  Equal counts are in A-Z order.  A name is
+//   in the file only for the states and years in which 5 or more babies got it, so the counts leave
+//   out the smaller ones.  A tap on a name shows it on the map with its trend
+//   chart, through the First Name window.  Choosing the same button again, Cancel or Esc closes the
+//   list; First Name stays as it is.  Only the rows in sight are in the page: a list can have
+//   tens of thousands.
+const LIST_ROW_PX = 40;             // High enough for a finger.
+let nameListMost = false;           // The open list shows the most popular first.
+let nameListRows = [];              // [{name, count}], in the order shown.
+let nameListSort = 0;               // 0 = by count, 2 = by count the other way round, 1 = by name A-Z, -1 = Z-A.
+let nameListAt = -1;                // The row chosen, or -1.
+let nameListSeq = 0;                // Raised with each filling (and on closing), so an older answer is dropped.
+
+function nameListOpen() { return !$('nlPanel').hidden; }
+
+/** The years to list, within the names file's. */
+function currentNameYears() {
+  return [nameLastFrom, nameLastTo].map((y) => Math.max(nameIdx.firstYear, Math.min(nameIdx.lastYear, y)));
+}
+
+/** On a phone the list covers the map, so a tap on a name puts it away ("parked"); List, or its button, brings it back as it was. */
+function nameListParked() { return nameListOpen() && $('nlPanel').classList.contains('parked'); }
+function parkNameList() { if (nameListOpen() && smallScreen()) { $('nlPanel').classList.add('parked'); showNameBar(); } }
+function unparkNameList() {
+  $('nlPanel').classList.remove('parked');
+  $('fnPanel').hidden = true;
+  closeCompare();
+  drawNameList();
+  showNameBar();
+}
+
+async function showNameList(most) {
+  if (!data || nameLayer < 0) return;
+  if (nameListOpen()) {
+    const parked = nameListParked();
+    if (nameListMost === most) { if (parked) unparkNameList(); else closeNameList(); return; }  // The same button again closes the list.
+    if (parked) unparkNameList();
+    nameListMost = most;
+    nameListSort = 0;
+    showNameListTitle();
+    await updateNameList();
+    return;
+  }
+  closeCompare();
+  if (toolWin && toolWin.button === ui.firstName) { if (namesOn) $('fnPanel').hidden = true; else closeToolWin(); }
+  nameListMost = most;
+  nameListSort = 0;
+  showNameListTitle();
+  nameListRows = [];
+  nameListAt = -1;
+  const panel = $('nlPanel'), place = $('nlPlace'), seq = ++nameListSeq;
+  $(nameSex === NAME_GIRLS ? 'nlGirls' : 'nlBoys').checked = true;
+  place.replaceChildren();
+  place.disabled = $('nlFrom').disabled = $('nlTo').disabled = true;
+  $('nlFrom').value = nameLastFrom;
+  $('nlTo').value = nameLastTo;
+  $('nlInfo').textContent = 'Reading the names file...';
+  panel.classList.remove('parked');
+  $('nlFind').value = '';
+  panel.hidden = false;
+  drawNameList();
+  $('nlList').focus();
+  if (!(await readNames())) { if (seq === nameListSeq) closeNameList(); return; }
+  if (seq !== nameListSeq) return;                           // Closed meanwhile.
+  const f = await stateFeatureAt(centerLon, centerLat);
+  if (seq !== nameListSeq) return;
+  place.append(...['All', ...nameIdx.states].map((t) => new Option(t, t)));
+  place.selectedIndex = f >= 0 ? nameStateOf[f] + 1 : 0;     // The state at the center of the map, or All where there is none.
+  place.disabled = false;
+  setNameYearRange('nl');
+  await updateNameList();
+}
+
+function showNameListTitle() {
+  $('nlTitle').textContent = nameListMost ? 'Most popular names' : 'Least popular names';
+  ui.least.setAttribute('aria-pressed', String(!nameListMost));
+  ui.most.setAttribute('aria-pressed', String(nameListMost));
+  showNameListSort();
+}
+
+/** The arrow is on the button the list is sorted by: up = A-Z or the fewest first, down = Z-A or the most first. */
+function showNameListSort() {
+  $('nlByName').textContent = 'Name' + (nameListSort === 1 ? ' ▲' : nameListSort === -1 ? ' ▼' : '');
+  $('nlByCount').textContent = 'Count' + (Math.abs(nameListSort) === 1 ? '' : nameListMostFirst() ? ' ▼' : ' ▲');
+}
+
+/** By count: the most first? */
+function nameListMostFirst() { return nameListMost !== (nameListSort === 2); }
+
+/** Name or Count was clicked: the new nameListSort. */
+function sortNameList(sort) {
+  nameListSort = sort;
+  showNameListSort();
+  return updateNameList();
+}
+
+function closeNameList() {
+  if (!nameListOpen()) return false;
+  nameListSeq++;
+  $('nlPanel').hidden = true;
+  showNameBar();
+  ui.least.setAttribute('aria-pressed', 'false');
+  ui.most.setAttribute('aria-pressed', 'false');
+  canvas.focus();
+  return true;
+}
+
+/** Fill the list for its state, girls or boys, and the current years (nothing if it is not open). */
+async function updateNameList() {
+  const place = $('nlPlace');
+  if (!nameListOpen() || !nameIdx || place.disabled) return;
+  const [y0, y1] = currentNameYears(), seq = ++nameListSeq;
+  const r = await namesRequest('totals', { state: place.selectedIndex - 1, sex: $('nlGirls').checked ? NAME_GIRLS : NAME_BOYS, y0, y1, most: nameListMostFirst(), sort: nameListSort === 2 ? 0 : nameListSort });
+  if (seq !== nameListSeq) return;
+  nameListRows = r.names.map((name, i) => ({ name, count: r.counts[i] }));
+  nameListAt = -1;
+  $('nlList').scrollTop = 0;
+  drawNameList();
+  $('nlInfo').textContent = `${y0 === y1 ? y0 : `${y0} to ${y1}`}: ${nameNum(nameListRows.length, 0)} names`;
+}
+
+/** Put the rows in sight in the page. */
+function drawNameList() {
+  const box = $('nlList'), rows = $('nlRows');
+  rows.style.height = nameListRows.length * LIST_ROW_PX + 'px';
+  if (!box.clientHeight) return;                             // Parked.
+  const first = Math.max(0, Math.floor(box.scrollTop / LIST_ROW_PX) - 12);     // More than in sight: a flick scrolls fast.
+  const last = Math.min(nameListRows.length, first + Math.ceil(box.clientHeight / LIST_ROW_PX) + 24);
+  const out = [];
+  for (let i = first; i < last; i++) {
+    const row = document.createElement('div');
+    row.className = 'nlRow' + (i === nameListAt ? ' selected' : '');
+    row.id = 'nlRow' + i;
+    row.dataset.i = i;
+    row.style.top = i * LIST_ROW_PX + 'px';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(i === nameListAt));
+    row.setAttribute('aria-posinset', i + 1);
+    row.setAttribute('aria-setsize', nameListRows.length);
+    row.append(Object.assign(document.createElement('span'), { textContent: nameListRows[i].name }),
+      Object.assign(document.createElement('span'), { textContent: nameNum(nameListRows[i].count, 0) }));
+    out.push(row);
+  }
+  rows.replaceChildren(...out);
+  if (nameListAt >= first && nameListAt < last) box.setAttribute('aria-activedescendant', 'nlRow' + nameListAt);
+  else box.removeAttribute('aria-activedescendant');
+}
+
+/** Row i was tapped: show its name on the map. */
+function chooseListedName(i) {
+  if (!nameListRows.length) return;
+  nameListAt = Math.max(0, Math.min(nameListRows.length - 1, i));
+  drawNameList();
+  document.activeElement?.blur();
+  showListedName(nameListRows[nameListAt].name);
+}
+
+/** Go to: scroll to the first name in the list that starts with the letters typed, and mark it. */
+function findListedName() {
+  const t = $('nlFind').value.trim().toUpperCase();
+  if (!t) { $('nlFind').classList.remove('none'); return -1; }
+  const i = nameListRows.findIndex((r) => r.name.toUpperCase().startsWith(t));
+  if (i >= 0) { nameListAt = i; $('nlList').scrollTop = i * LIST_ROW_PX; drawNameList(); }
+  $('nlFind').classList.toggle('none', i < 0);
+  return i;
+}
+
+/** Put the name in the First Name window (opened if need be) and show it.  The list makes room for the map. */
+async function showListedName(name) {
+  if (!toolWin || toolWin.button !== ui.firstName) {
+    await openFirstName(true);                                   // At once: the names were read for the list.
+    if (!toolWin || toolWin.button !== ui.firstName) return;
+    if (nameListAt < 0 || nameListRows[nameListAt].name !== name) return;    // Another row was chosen meanwhile.
+  }
+  $('fnText').value = name;
+  $($('nlGirls').checked ? 'fnGirls' : 'fnBoys').checked = true;
+  parkNameList();
+  await findName(true, $('nlPlace').selectedIndex > 0 ? $('nlPlace').selectedIndex - 1 : NAME_ALL_STATES);
+}
+
+ui.least.onclick = () => showNameList(false);
+ui.most.onclick = () => showNameList(true);
+$('nlPlace').onchange = updateNameList;
+$('nlGirls').onchange = $('nlBoys').onchange = updateNameList;
+$('nlByName').onclick = () => sortNameList(nameListSort === 1 ? -1 : 1);
+$('nlByCount').onclick = () => sortNameList(nameListSort === 0 ? 2 : 0);
+$('nlCancel').onclick = $('nlClose').onclick = closeNameList;
+$('nlFind').oninput = findListedName;
+$('nlFind').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const i = findListedName(); if (i >= 0) chooseListedName(i); } };
+$('nlList').addEventListener('scroll', drawNameList);
+$('nlRows').addEventListener('click', (e) => { const row = e.target.closest('.nlRow'); if (row) { chooseListedName(Number(row.dataset.i)); } });
+new ResizeObserver(() => { if (nameListOpen()) drawNameList(); }).observe($('nlList'));
+
+// ======================================================================================
+// Compare names: two girls' or two boys' names in one chart (as MainForm.NamesCompare.vb).
+//   Type two names (spellings joined with + are added together) and press Compare: the chart has a line for each, and
+//   the key each name's babies in the years chosen.  The state is the one at the center of the map at first (All where there
+//   is none).  Girls or Boys and the state change the chart at once; so do the years, which are the same as in the First
+//   Name window and in the lists.  The map does not change.  The same button again, Cancel or Esc closes the window.
+let compareAsked = null;            // The names Compare was pressed for: [text, text].
+let compareSeq = 0;                 // Raised with each search and on closing, so an older answer is dropped.
+const compareView = {
+  canvas: $('cpCanvas'), emptyText: 'Type two names and press Compare.', hover: -1, series: [], show: NAME_COUNT,
+  get open() { return compareOpen(); }, get y0() { return currentNameYears()[0]; }, get y1() { return currentNameYears()[1]; },
+};
+
+function compareOpen() { return !$('cpPanel').hidden; }
+
+async function toggleCompare() {
+  if (!data || nameLayer < 0) return;
+  if (compareOpen()) { closeCompare(); return; }             // The same button again closes it.
+  parkNameList();
+  if (toolWin && toolWin.button === ui.firstName) { if (namesOn) $('fnPanel').hidden = true; else closeToolWin(); }
+  const panel = $('cpPanel'), place = $('cpPlace'), seq = ++compareSeq;
+  $(nameSex === NAME_GIRLS ? 'cpGirls' : 'cpBoys').checked = true;
+  if (!$('cpA').value && namesOn) $('cpA').value = nameTitle;       // The name on the map now.
+  place.replaceChildren();
+  place.disabled = $('cpFrom').disabled = $('cpTo').disabled = $('cpGo').disabled = true;
+  $('cpFrom').value = nameLastFrom;
+  $('cpTo').value = nameLastTo;
+  $('cpInfo').textContent = 'Reading the names file...';
+  panel.hidden = false;
+  ui.compare.setAttribute('aria-pressed', 'true');
+  $($('cpA').value && !$('cpB').value ? 'cpB' : 'cpA').focus();
+  if (!(await readNames())) { if (seq === compareSeq) closeCompare(); return; }
+  if (seq !== compareSeq) return;                            // Closed meanwhile.
+  const f = await stateFeatureAt(centerLon, centerLat);
+  if (seq !== compareSeq) return;
+  place.append(...['All', ...nameIdx.states].map((t) => new Option(t, t)));
+  place.selectedIndex = f >= 0 ? nameStateOf[f] + 1 : 0;
+  place.disabled = $('cpGo').disabled = false;
+  setNameYearRange('cp');
+  $('cpInfo').textContent = 'Join spellings with + to add them together.';
+  drawNameChart(compareView);
+}
+
+function closeCompare() {
+  compareSeq++;
+  compareAsked = null;
+  compareView.series = [];
+  compareView.hover = -1;
+  if (!compareOpen()) return;
+  $('cpPanel').hidden = true;
+  ui.compare.setAttribute('aria-pressed', 'false');
+  if (nameListParked() && !namesOn) unparkNameList();        // The list it was opened over.
+  canvas.focus();
+}
+
+/** Put the two names in the chart.  asked: the Compare button; otherwise a setting changed, which only matters once names are compared. */
+async function compareNames(asked) {
+  if (!compareOpen() || !nameIdx || $('cpPlace').disabled) return;
+  if (asked) document.activeElement?.blur();                 // The keyboard goes, so the chart shows.
+  if (asked) compareAsked = [$('cpA').value, $('cpB').value];
+  if (!compareAsked) return;
+  const seq = ++compareSeq, state = $('cpPlace').selectedIndex > 0 ? $('cpPlace').selectedIndex - 1 : NAME_ALL_STATES;
+  const sex = $('cpGirls').checked ? NAME_GIRLS : NAME_BOYS;
+  const looks = await Promise.all(compareAsked.map((t) => namesRequest('lookup', { names: t.split(/[+,]/).map((s) => s.trim()).filter(Boolean) })));
+  if (seq !== compareSeq) return;
+  const unknown = looks.flatMap((l) => l.unknown), same = (a, b) => a.length === b.length && a.every((i) => b.includes(i));
+  const problem = unknown.length ? `Not in the names file: ${unknown.join(', ')}.  It has only names given to 5 or more babies in a state in one year.`
+    : looks.some((l) => !l.ids.length) ? 'Type two names.' : same(looks[0].ids, looks[1].ids) ? 'Type two different names.' : '';
+  if (problem) {
+    compareAsked = null;
+    compareView.series = [];
+    $('cpInfo').textContent = problem;
+    drawNameChart(compareView);
+    return;
+  }
+  const years = await Promise.all(looks.map((l) => namesRequest('years', { ids: l.ids, state, sex })));
+  if (seq !== compareSeq) return;
+  compareView.series = looks.map((l, k) => ({ state, sex, slot: k, title: l.spelled.join(' + '), years: years[k].years }));
+  showCompared();
+}
+
+/** The text and the chart for the current years (nothing if no names are compared). */
+function showCompared() {
+  if (!compareOpen() || !nameIdx) return;
+  if (compareView.series.length === 2) $('cpInfo').textContent = compareText();
+  drawNameChart(compareView);
+}
+
+function compareText() {
+  const [y0, y1] = currentNameYears(), every = y1 > y0 ? ' in every year.' : '.';
+  const [a, b] = compareView.series.map((s) => ({ ...s, n: seriesCount(s, y0, y1) })).sort((p, q) => q.n - p.n);
+  const t = `${a.sex === NAME_GIRLS ? 'Girls' : 'Boys'} in ${a.state === NAME_ALL_STATES ? 'all the states' : nameStateText(a.state)}: babies each year.  A gap: fewer than 5.\n` +
+    `${y1 > y0 ? `${y0} to ${y1}` : y0}: `;
+  if (a.n === 0) return `${t}fewer than 5 babies with either name${every}`;
+  if (b.n === 0) return `${t}${a.title} only; ${b.title} has fewer than 5 babies${every}`;
+  if (a.n === b.n) return `${t}the same number of babies with each name.`;
+  const ratio = a.n / b.n;
+  if (ratio < 1.1) return `${t}${a.title} has ${nameNum(a.n - b.n, 0)} more than ${b.title}.`;
+  return `${t}${a.title} has ${nameNum(ratio, ratio < 10 ? 1 : 0)} times as many as ${b.title}.`;
+}
+
+ui.compare.onclick = toggleCompare;
+$('cpGo').onclick = () => compareNames(true);
+$('cpGirls').onchange = $('cpBoys').onchange = $('cpPlace').onchange = () => compareNames(false);
+$('cpCancel').onclick = $('cpClose').onclick = closeCompare;
+for (const id of ['cpA', 'cpB']) $(id).onkeydown = (e) => { if (e.key === 'Enter' && !$('cpGo').disabled) { e.preventDefault(); compareNames(true); } };
+for (const type of ['pointermove', 'pointerdown']) $('cpCanvas').addEventListener(type, (e) => nameChartPointer(compareView, e));
+$('cpCanvas').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && compareView.hover >= 0) { compareView.hover = -1; drawNameChart(compareView); } });
+new ResizeObserver(() => drawNameChart(compareView)).observe($('cpCanvas'));
+
+// ---- For the test page (testhooks.js) ----
+function getState() {
+  return { cfg, data, zoomFactor, centerLon, centerLat, W, H, dpr, mapImageView, renderBusy, symbols: cfg ? symbolsForWorker() : null,
+    toScreen: (lon, lat) => toScreen(lon, lat),
+    names: { on: namesOn, title: nameTitle, sex: nameSex, years: [nameYear0, nameYear1], chart: nameChart.map((s) => nameStateText(s.state)), keyCounts: nameChart.map((s) => nameKeyCount(s)), legend: { title: legendTitleRect, rows: legendRows, folds: legendFoldRects.filter(Boolean).length }, compare: compareView.series.map((s) => ({ title: s.title, state: nameStateText(s.state), key: nameKeyCount(s, compareView) })), parked: nameListParked(), follows: nameChartFollows, list: nameListRows, idx: nameIdx } };
+}
+function setView(z, lon, lat) {
+  if (lon !== undefined) { centerLon = lon; centerLat = lat; }
+  setZoom(z);
+}
+
+start();
+
+// ---- New version notice ----
+// The page asks the site for index.html now and then (on load, every 30 minutes and when the
+// page is shown again).  If it loads a newer app.js?v=N than this one, a bar at the top says so,
+// with a Reload button.  Nothing is shown when this copy's version is unknown (no ?v=).
+const VERSION_CHECK_MS = 30 * 60 * 1000;
+let versionNoticeShown = false;
+
+async function checkForNewVersion() {
+  const mine = Number(APP_VERSION);
+  if (versionNoticeShown || !Number.isFinite(mine) || !navigator.onLine) return;
+  try {
+    const r = await fetch(new URL('index.html', location.href), { cache: 'no-store' });
+    if (!r.ok) return;
+    const page = await r.text();
+    const m = /js\/app\.js\?v=(\d+)/.exec(page);
+    const date = /name="published" content="([^"]+)"/.exec(page);   // Its publish date, for the bar.
+    if (m && Number(m[1]) > mine) showVersionNotice(date ? date[1] : '');
+  } catch { /* Offline or blocked: try again later. */ }
+}
+
+function showVersionNotice(date) {
+  versionNoticeShown = true;
+  const bar = document.createElement('div');
+  bar.id = 'versionNotice';
+  bar.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.textContent = `A new version of DrawMap Phone Names2${date ? ` (${date})` : ''} is ready.`;
+  const reload = document.createElement('button');
+  reload.type = 'button';
+  reload.textContent = 'Reload';
+  reload.title = 'Load the new version now (the map view is kept)';
+  reload.onclick = () => { saveLastView(); location.reload(); };
+  const later = document.createElement('button');
+  later.type = 'button';
+  later.textContent = 'Later';
+  later.title = 'Hide this; the new version loads the next time DrawMap Phone Names2 is opened';
+  later.onclick = () => bar.remove();
+  bar.append(text, reload, later);
+  document.body.append(bar);
+}
+
+setTimeout(checkForNewVersion, 5000);
+setInterval(checkForNewVersion, VERSION_CHECK_MS);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForNewVersion(); });

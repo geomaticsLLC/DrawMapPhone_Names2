@@ -1,0 +1,199 @@
+/* DrawMap Phone Names2: finger-sized controls; the map on top, the chart docked under it (beside it when the phone is sideways). */
+html, body { margin: 0; height: 100%; font: 15px "Segoe UI", system-ui, -apple-system, sans-serif; color: #000; background: #f0f0f0; }
+body {
+  height: 100dvh;                                   /* The visible height, without the phone's address bar. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
+  -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
+}
+[hidden] { display: none !important; }
+button, select, input { font: inherit; color: inherit; }
+/* 16px: a smaller box makes the iPhone zoom the page in when it is tapped. */
+input[type=text], input[type=number], input[type=search], input:not([type]), select { font-size: 16px; box-sizing: border-box; min-height: 38px; padding: 4px 6px; border: 1px solid #888; border-radius: 4px; background: #fff; }
+input[type=radio] { width: 20px; height: 20px; margin: 0 4px 0 0; }
+label { display: inline-flex; align-items: center; min-height: 38px; }
+input[type=number] { width: 60px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Toolbar: two rows of buttons that share the width of the screen. */
+#toolbar { flex: none; background: #f5f5f5; border-bottom: 1px solid #d0d0d0; }
+.btnRow { display: flex; gap: 1px; padding: 2px 3px; white-space: nowrap; }
+.btnRow > button, .btnRow > span { flex: 1 1 auto; }
+.btnRow > .menuWrap { flex: 0 0 auto; position: relative; }
+#toolbar button { min-height: 42px; min-width: 34px; padding: 6px 5px; border: 1px solid transparent; border-radius: 4px; background: transparent; touch-action: manipulation; }
+#toolbar button.icon { font-size: 19px; line-height: 1; }
+#toolbar button:active:not(:disabled) { background: #e3eefa; }
+#toolbar button:disabled { color: #a0a0a0; }
+#toolbar button.toggle[aria-pressed="true"] { background: #cce4f7; border-color: #3b84d6; }
+#btnTools { font-weight: bold; }
+#nameButtons { border-top: 1px solid #e2e2e2; gap: 4px; padding: 3px 4px; }
+#toolbar #nameButtons button { flex: 1 1 0; min-height: 40px; background: #fff; border-color: #888; }
+#toolbar #nameButtons button:disabled { border-color: #ccc; }
+#toolbar #nameButtons button[aria-pressed="true"] { background: #cce4f7; border-color: #3b84d6; }
+
+/* Tools list */
+.dropMenu { position: absolute; top: 100%; right: 0; z-index: 60; min-width: 250px; max-width: calc(100vw - 16px); max-height: 75vh; overflow-y: auto; background: #fff; border: 1px solid #a0a0a0; box-shadow: 2px 3px 8px rgba(0,0,0,0.25); padding: 3px 0; }
+.dropMenu hr { border: 0; border-top: 1px solid #ddd; margin: 3px 0; }
+#toolbar #toolsMenu button.menuItem { display: block; width: 100%; text-align: left; border-radius: 0; padding: 4px 14px 4px 30px; position: relative; white-space: normal; }
+#toolbar #toolsMenu button.menuItem[aria-pressed="true"] { background: #cce4f7; border-color: transparent; }
+#toolbar #toolsMenu button.menuItem[aria-pressed="true"]::before { content: "\2713"; position: absolute; left: 11px; }
+#toolbar #toolsMenu button.subHead::after { content: "\25B8"; position: absolute; right: 12px; }
+#toolbar #toolsMenu .subWrap.open > button.subHead::after { content: "\25BE"; }
+#toolbar #toolsMenu .subWrap.open > button.subHead { background: #eef3ff; }
+.subMenu { display: none; padding-left: 16px; border-left: 3px solid #cce4f7; margin-left: 10px; }
+.subWrap.open > .subMenu { display: block; }
+
+/* The map, and what is docked under it */
+#main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#mapArea { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; background: #fff; overflow: hidden; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+#map.cross { cursor: crosshair; }
+#map.grab { cursor: grab; }
+#map.move { cursor: move; }
+#map.legendRow { cursor: pointer; }
+#zoomLabel { position: absolute; right: 8px; bottom: 8px; background: rgba(255,255,255,0.784); border: 1px solid rgba(0,0,0,0.353); padding: 2px 8px; font-size: 14px; white-space: nowrap; pointer-events: none; }
+#zoomLabel:empty { display: none; }
+#prompt { position: absolute; top: 8px; left: 8px; right: 90px; background: #ffffe0; border: 1px solid #000; padding: 4px 6px; font-size: 14px; pointer-events: none; }
+#rotateBox { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 4px; z-index: 2; }
+#btnRotate { min-height: 36px; padding: 4px 10px; background: #fff; border: 1px solid #888; border-radius: 4px; }
+#btnRotate[aria-pressed="true"] { background: #cce4f7; border-color: #3b84d6; }
+#rotateDeg { width: 64px; text-align: center; }
+
+#dock { flex: 0 0 auto; display: flex; flex-direction: column; min-width: 0; background: #fff; }
+.mkHead { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 10px; background: #f0f0f0; border-bottom: 1px solid #ccc; font-weight: 600; }
+.mkHead button { border: 0; background: none; font-size: 18px; min-width: 44px; min-height: 38px; }
+.mkButtons, .nbButtons { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 5px 8px; }   /* Cancel last: the lower right corner. */
+.mkButtons button, .nbButtons button, dialog .buttons button { min-width: 76px; min-height: 40px; padding: 4px 12px; background: #f5f5f5; border: 1px solid #999; border-radius: 5px; }
+.mkButtons button:disabled { color: #999; border-color: #ccc; }
+.mkButtons button:active, .nbButtons button:active, dialog .buttons button:active { background: #e3eefa; }
+
+/* The name shown: its summary, the key of the shades, and End. */
+#nameBar { border-top: 1px solid #888; display: grid; grid-template-columns: 1fr auto; column-gap: 6px; align-items: center; padding: 4px 6px 4px 8px; font-size: 13px; }
+#nbText { overflow-wrap: anywhere; max-height: 5.2em; overflow-y: auto; }
+#nbKey { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 1px 10px; padding-top: 3px; }
+#nbKey span { white-space: nowrap; }
+#nbKey i { display: inline-block; width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; border: 1px solid #666; }
+.nbButtons { padding: 0; gap: 5px; }
+.nbButtons button { min-width: 44px; padding: 4px 8px; font-size: 14px; }
+#fnChartPanel { border-top: 1px solid #ccc; display: flex; flex-direction: column; }
+#fnChartInfo { padding: 3px 10px; font-size: 12.5px; color: #333; }
+#fnChartCanvas { display: block; width: 100%; height: clamp(110px, 21vh, 260px); touch-action: none; font-size: 13px; }
+#fnChartPanel .mkButtons { padding: 3px 8px; }
+#bmPanel { border-top: 1px solid #888; }
+#bmPanel .mkButtons { gap: 6px; }
+#bmPanel .mkButtons button { min-width: 0; flex: 1 1 auto; padding: 4px 6px; }
+.panelList { max-height: 25vh; min-height: 60px; overflow-y: auto; }
+.panelList .mkRow { display: block; width: 100%; text-align: left; border: 0; background: none; min-height: 40px; padding: 6px 12px; }
+.panelList .mkRow.selected { background: #dbe6ff; }
+.panelList .mkEmpty { padding: 10px 12px; color: #777; }
+
+/* Name, Least, Most and Compare: over the map. */
+.panel { position: absolute; left: 0; top: 0; right: 0; z-index: 20; max-height: 100%; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+#fnPanel { overflow-y: auto; border-bottom: 1px solid #888; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+.fnBody { padding: 4px 10px; }
+.fnHint { margin: 2px 0 6px; color: #444; font-size: 13px; }
+.fnRow, .nlChoices, .cpRow { display: flex; align-items: center; gap: 10px; }
+.fnRow { margin: 4px 0; }
+.fnRow > label:first-child, .fnLabel { width: 64px; flex: none; }
+#fnText { flex: 1; min-width: 0; }
+#fnShow { flex: 1; min-width: 0; max-width: 260px; }
+#fnInfo { margin: 6px 0 2px; font-size: 14px; white-space: pre-wrap; }
+#fnGo, #cpGo { font-weight: 600; }
+#nlPanel, #cpPanel { bottom: 0; }
+#nlPanel.parked { display: none; }
+.nlChoices, .cpRow { flex: none; padding: 5px 10px 0; }
+#nlPlace, #cpPlace { width: 72px; }
+#nlFind { flex: 1; min-width: 60px; }
+#nlFind.none { background: #ffe9e6; }
+#nlInfo { flex: none; padding: 3px 10px; font-size: 13px; }
+.nlSorts { flex: none; display: flex; }
+.nlSorts button { flex: 3; min-height: 38px; padding: 3px 12px; text-align: left; background: #f0f0f0; border: 1px solid #ccc; font-weight: 600; }
+.nlSorts button + button { flex: 2; text-align: right; border-left: 0; }
+#nlList { position: relative; flex: 1 1 0; min-height: 80px; overflow-y: auto; border-bottom: 1px solid #ccc; outline: none; overscroll-behavior: contain; }
+#nlRows { position: relative; }
+.nlRow { position: absolute; left: 0; right: 0; height: 40px; line-height: 40px; padding: 0 14px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; box-sizing: border-box; border-bottom: 1px solid #eee; font-size: 16px; }   /* The height is LIST_ROW_PX in app.js. */
+.nlRow span:last-child { font-variant-numeric: tabular-nums; }
+.nlRow.selected { background: #cce4f7; }
+#nlNote { flex: 1; font-size: 13px; color: #444; }
+.cpRow input[type=text] { flex: 1 1 0; min-width: 0; }
+#cpInfo { flex: none; padding: 5px 10px; white-space: pre-wrap; font-size: 13px; }
+#cpCanvas { display: block; width: 100%; flex: 1 1 0; min-height: 110px; touch-action: none; border-top: 1px solid #ccc; border-bottom: 1px solid #ccc; font-size: 13px; }
+
+/* Start panel */
+#startPanel { position: absolute; inset: 0; z-index: 30; overflow: auto; padding: 20px 18px; background: #fff; font-size: 16px; line-height: 1.45; }
+#startPanel h1 { font-size: 24px; font-weight: 600; margin: 0 0 12px; }
+#startPanel p { max-width: 640px; margin: 0 0 14px; }
+.note { color: #555; font-size: 13px; }
+button.big { padding: 10px 18px; font-size: 17px; min-height: 46px; background: #3b84d6; color: #fff; border: 0; border-radius: 6px; }
+
+/* Status bar */
+#statusbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-top: 1px solid #d0d0d0; background: #f0f0f0; font-size: 12px; white-space: nowrap; }
+#statusText { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+#progress { width: 90px; height: 14px; }
+@media (max-width: 700px) { #coordText { display: none; } }      /* No mouse to point with. */
+
+/* Dialogs */
+dialog { border: 1px solid #888; padding: 0; box-shadow: 0 6px 24px rgba(0,0,0,0.3); font: inherit; color: inherit; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); box-sizing: border-box; }
+dialog form { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+dialog h2 { font-size: 16px; font-weight: 600; margin: 0; }
+dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+#recordInfo { white-space: pre-line; font-size: 13px; }
+.tableWrap { max-height: 60vh; overflow: auto; border: 1px solid #ccc; }
+#recordTable { border-collapse: collapse; width: 100%; }
+#recordTable th, #recordTable td { border: 1px solid #ddd; padding: 3px 6px; text-align: left; vertical-align: top; }
+#recordTable th { background: #f3f3f3; position: sticky; top: 0; }
+/* ID: the record window is not modal; it sits along the bottom of the screen so the map above can be tapped again. */
+#recordDlg { width: min(560px, 100vw); max-width: 100vw; }
+dialog.sheet[open] { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0 auto; z-index: 45; max-height: 45dvh; }
+dialog.sheet form { max-height: calc(45dvh - 2px); box-sizing: border-box; }
+dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
+#msgDlg { max-width: min(700px, calc(100vw - 16px)); }
+#msgText { white-space: pre-wrap; font: inherit; margin: 0; max-height: 68dvh; overflow-y: auto; }
+#bmName { width: 100%; }
+#cfgSelect { width: 100%; }
+
+/* New version notice: a bar at the top of the page with Reload and Later. */
+#versionNotice { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #fff8c4; border: 1px solid #b59a00; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.25); max-width: calc(100vw - 20px); box-sizing: border-box; }
+#versionNotice button { flex: none; min-height: 38px; }
+
+@media (max-width: 480px) { .wideOnly { display: none; } }
+@media (max-width: 380px) { #toolbar .btnRow:first-child button { font-size: 14px; padding-left: 2px; padding-right: 2px; min-width: 32px; } }
+
+/* On a phone a list, or Compare names, takes the room of the chart too. */
+@media (max-width: 599px), (max-height: 599px) {
+  #main:has(#cpPanel:not([hidden])) #dock, #main:has(#nlPanel:not([hidden]):not(.parked)) #dock { display: none; }
+}
+
+/* A phone held sideways: one toolbar row, and the chart beside the map. */
+@media (orientation: landscape) and (max-height: 520px) {
+  #toolbar { display: flex; }
+  #toolbar .btnRow { flex: 1 1 0; border-top: 0; }
+  #toolbar button, #toolbar #nameButtons button { min-height: 36px; font-size: 14px; }
+  #main { flex-direction: row; }
+  #dock { width: 48%; max-width: 460px; overflow-y: auto; border-left: 1px solid #888; }
+  #dock:not(:has(> :not([hidden]))) { display: none; }
+  #fnChartPanel { flex: 1 1 auto; }
+  #fnChartCanvas { flex: 1 1 100px; height: auto; min-height: 100px; }
+  .panelList { max-height: 45vh; }
+  .fnRow { margin: 1px 0; }
+  .fnHint { display: none; }
+  /* The list and the chart get the height: their choices go beside them, or on fewer lines. */
+  #nlPanel:not(.parked) { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto auto auto auto 1fr auto; }
+  #nlPanel .nlSorts { grid-column: 2; grid-row: 1; }
+  #nlList { grid-column: 2; grid-row: 2 / -1; border-left: 1px solid #ccc; }
+  #nlPanel .mkButtons { grid-row: 6; }
+  #cpPanel { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr auto; }
+  #cpPanel .mkHead { display: none; }
+  #cpCanvas, #cpPanel .mkButtons { grid-column: 1 / -1; }
+  #cpCanvas { height: 100%; min-height: 0; margin-top: 4px; }
+  .mkButtons { padding: 3px 8px; }
+  dialog.sheet[open] { max-height: 60dvh; left: auto; margin: 0; }
+  dialog.sheet form { max-height: calc(60dvh - 2px); }
+  #recordDlg { width: 50vw; }
+}
+/* A tablet: a list beside the map, and the map and chart larger. */
+@media (min-width: 600px) and (min-height: 600px) {
+  #fnPanel { left: auto; width: 440px; border-left: 1px solid #888; }
+  #nlPanel { right: auto; width: 330px; border-right: 1px solid #888; }
+  #cpPanel { left: auto; width: min(620px, 100%); top: auto; height: min(560px, 100%); border: 1px solid #888; }
+}

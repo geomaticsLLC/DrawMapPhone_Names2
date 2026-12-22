@@ -1,0 +1,236 @@
+[
+    {
+        "name":  "cb_2025_us_county_500k.colors",
+        "kind":  "file",
+        "size":  17297,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.colors"
+    },
+    {
+        "name":  "cb_2025_us_county_500k.dbf",
+        "kind":  "file",
+        "size":  715097,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.dbf"
+    },
+    {
+        "name":  "cb_2025_us_county_500k.prj",
+        "kind":  "file",
+        "size":  165,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.prj"
+    },
+    {
+        "name":  "cb_2025_us_county_500k.shp",
+        "kind":  "file",
+        "size":  16737584,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.shp"
+    },
+    {
+        "name":  "cb_2025_us_county_500k.shpz",
+        "kind":  "file",
+        "size":  4031419,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.shpz"
+    },
+    {
+        "name":  "cb_2025_us_county_500k.shx",
+        "kind":  "file",
+        "size":  25980,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.shx"
+    },
+    {
+        "name":  "cb_2025_us_state_500k.colors",
+        "kind":  "file",
+        "size":  480,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.colors"
+    },
+    {
+        "name":  "cb_2025_us_state_500k.dbf",
+        "kind":  "file",
+        "size":  1418,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.dbf"
+    },
+    {
+        "name":  "cb_2025_us_state_500k.prj",
+        "kind":  "file",
+        "size":  165,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.prj"
+    },
+    {
+        "name":  "cb_2025_us_state_500k.shp",
+        "kind":  "file",
+        "size":  4580792,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.shp"
+    },
+    {
+        "name":  "cb_2025_us_state_500k.shpz",
+        "kind":  "file",
+        "size":  1084801,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.shpz"
+    },
+    {
+        "name":  "cb_2025_us_state_500k.shx",
+        "kind":  "file",
+        "size":  548,
+        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.shx"
+    },
+    {
+        "name":  "COMBINED-Sorted.txt.gz",
+        "kind":  "file",
+        "size":  27582416,
+        "url":  "/DrawMapWeb_Names2/data/us/COMBINED-Sorted.txt.gz"
+    },
+    {
+        "name":  "DrawMap_Names2.txt",
+        "kind":  "file",
+        "size":  5153,
+        "url":  "/DrawMapWeb_Names2/data/us/DrawMap_Names2.txt"
+    },
+    {
+        "name":  "US_Lakes.colors",
+        "kind":  "file",
+        "size":  27240,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.colors"
+    },
+    {
+        "name":  "US_Lakes.dbf",
+        "kind":  "file",
+        "size":  1032666,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.dbf"
+    },
+    {
+        "name":  "US_Lakes.prj",
+        "kind":  "file",
+        "size":  167,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.prj"
+    },
+    {
+        "name":  "US_Lakes.shp",
+        "kind":  "file",
+        "size":  21219024,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.shp"
+    },
+    {
+        "name":  "US_Lakes.shpz",
+        "kind":  "file",
+        "size":  4401038,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.shpz"
+    },
+    {
+        "name":  "US_Lakes.shx",
+        "kind":  "file",
+        "size":  108788,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.shx"
+    },
+    {
+        "name":  "US_Major_Roads_Web.colors",
+        "kind":  "file",
+        "size":  275180,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.colors"
+    },
+    {
+        "name":  "US_Major_Roads_Web.cpg",
+        "kind":  "file",
+        "size":  5,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.cpg"
+    },
+    {
+        "name":  "US_Major_Roads_Web.dbf",
+        "kind":  "file",
+        "size":  9904114,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.dbf"
+    },
+    {
+        "name":  "US_Major_Roads_Web.prj",
+        "kind":  "file",
+        "size":  147,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.prj"
+    },
+    {
+        "name":  "US_Major_Roads_Web.shp",
+        "kind":  "file",
+        "size":  40062044,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.shp"
+    },
+    {
+        "name":  "US_Major_Roads_Web.shpz",
+        "kind":  "file",
+        "size":  7692913,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.shpz"
+    },
+    {
+        "name":  "US_Major_Roads_Web.shx",
+        "kind":  "file",
+        "size":  1100532,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.shx"
+    },
+    {
+        "name":  "US_Rivers.colors",
+        "kind":  "file",
+        "size":  12362,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.colors"
+    },
+    {
+        "name":  "US_Rivers.dbf",
+        "kind":  "file",
+        "size":  553244,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.dbf"
+    },
+    {
+        "name":  "US_Rivers.prj",
+        "kind":  "file",
+        "size":  167,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.prj"
+    },
+    {
+        "name":  "US_Rivers.shp",
+        "kind":  "file",
+        "size":  12604028,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.shp"
+    },
+    {
+        "name":  "US_Rivers.shpz",
+        "kind":  "file",
+        "size":  2713465,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.shpz"
+    },
+    {
+        "name":  "US_Rivers.shx",
+        "kind":  "file",
+        "size":  49260,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.shx"
+    },
+    {
+        "name":  "US_Small_Streams_Web.colors",
+        "kind":  "file",
+        "size":  238554,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.colors"
+    },
+    {
+        "name":  "US_Small_Streams_Web.dbf",
+        "kind":  "file",
+        "size":  10732514,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.dbf"
+    },
+    {
+        "name":  "US_Small_Streams_Web.prj",
+        "kind":  "file",
+        "size":  167,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.prj"
+    },
+    {
+        "name":  "US_Small_Streams_Web.shp",
+        "kind":  "file",
+        "size":  71953444,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.shp"
+    },
+    {
+        "name":  "US_Small_Streams_Web.shpz",
+        "kind":  "file",
+        "size":  16177574,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.shpz"
+    },
+    {
+        "name":  "US_Small_Streams_Web.shx",
+        "kind":  "file",
+        "size":  954084,
+        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.shx"
+    }
+]

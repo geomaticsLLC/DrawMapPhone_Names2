@@ -1,0 +1,37 @@
+# DrawMap Phone Names2
+
+DrawMapWeb_Names2 for phones and tablets: how popular a first name is, state by state, on a map of the US.
+It has the same tools, laid out for fingers and a small screen.
+
+- **Name**, **Least**, **Most** and **Compare** are the second row of buttons. After **Show**, or a tap on a
+  name in a list, the map comes back with the name's figures and shades under it, then the trend chart.
+  **◀ List** goes back to the list, and **End** takes the name off the map.
+- Drag with one finger to move the map, pinch or double-tap to zoom. **Window** zooms to a box you draw.
+- A tap on a state shows its MapTip and, when a name is on the map, puts the state in the chart or takes it off.
+- **Tools ▾** has ID, MapTips, Bookmarks…, Layers in first order and the help.
+- The legend starts folded on a phone: tap LEGEND to open it.
+- **Go to** in a list finds the first name that starts with the letters typed.
+
+The settings and how the names are counted are described in the README of DrawMapWeb_Names2.
+
+## What differs from the web version
+
+- No mouse: figures show after a tap, not when resting on a state. A MapTip and the chart use the same tap.
+- No keyboard shortcuts and no pan buttons; the windows cannot be moved or resized.
+- On a phone the lists and Compare cover the map. On a tablet the list is beside the map.
+- **Open Folder…** needs a computer: phones cannot open folders.
+- iPhone and iPad need iOS 16.4 or later.
+
+## Data
+
+This site has no map data of its own. `data/us/files.json` lists the files of DrawMapWeb_Names2
+(`/DrawMapWeb_Names2/data/us/`), so both sites must be on the same address, and DrawMapWeb_Names2 must stay
+published. After its data or its `DrawMap_Names2.txt` changes, run `tools/make-manifest.ps1` here and publish.
+
+About 20 MB is downloaded for the map, 28 MB more the first time the names are used, and 16 MB more for the
+small streams, which are read only when the map is zoomed in to 1" = 100,000 ft or closer.
+
+## Publishing a new version
+
+Run `tools/set-version.ps1` with the next number, then commit and push. `tools/devserver.ps1` serves the
+page on this computer, with the data of the DrawMapWeb_Names2 folder beside this one.

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f5">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="published" content="20261222:11">
+  <title>DrawMap Phone Names2</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23ffffcc'/%3E%3Cpath d='M1 12 L6 6 L10 9 L15 3' stroke='gray' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='6' cy='6' r='1.6' fill='red'/%3E%3Ccircle cx='10' cy='9' r='1.6' fill='red'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css?v=1">
+</head>
+<body>
+  <div id="toolbar" role="toolbar" aria-label="Map tools">
+   <div class="tbrow btnRow">
+    <button id="btnFull" title="Show the whole map again" disabled>Full</button>
+    <button id="btnZoomIn" class="icon" aria-label="Zoom in" title="Zoom in (or pinch, or double-tap the map)" disabled>&#xFF0B;</button>
+    <button id="btnZoomOut" class="icon" aria-label="Zoom out" title="Zoom out (or pinch)" disabled>&#xFF0D;</button>
+    <button id="btnPrev" aria-label="Previous view" title="Show the previous map view again" disabled>&#9664;<span class="wideOnly"> Prev</span></button>
+    <button id="btnNext" aria-label="Next view" title="Go forward again to the view shown before Prev" disabled><span class="wideOnly">Next </span>&#9654;</button>
+    <button id="btnZoomWindow" class="toggle" aria-pressed="false" title="Zoom to a window: drag a box over the area to show" disabled>Window</button>
+    <button id="btnDrag" class="toggle" aria-pressed="false" title="Drag: turns the other tools off, so a finger on the map only moves it" disabled>Drag</button>
+    <span class="menuWrap" id="toolsWrap">
+      <button id="btnTools" class="id" aria-haspopup="menu" aria-expanded="false" title="ID, MapTips, Bookmarks and help">Tools &#9662;</button>
+      <div id="toolsMenu" class="dropMenu" role="menu" hidden>
+        <button id="btnId" class="menuItem toggle" role="menuitemcheckbox" aria-pressed="false" disabled>ID</button>
+        <div class="subWrap" id="mapTipWrap" hidden>
+          <button class="menuItem subHead" type="button" aria-expanded="false">MapTips</button>
+          <div class="subMenu" role="menu"><div id="mapTipItems"><!-- One entry per MAPTIP layer, All On, All Off (app.js). --></div></div>
+        </div>
+        <button id="btnBookmarks" class="menuItem toggle" role="menuitemcheckbox" aria-pressed="false" disabled>Bookmarks&hellip;</button>
+        <hr>
+        <button id="btnOrder" class="menuItem" role="menuitem" title="After layers were moved in the legend: back to the configuration file's order" disabled>Layers in first order</button>
+        <button id="btnHelp" class="menuItem" role="menuitem">How to use DrawMap Phone Names2</button>
+      </div>
+    </span>
+   </div>
+   <!-- The first names tools (app.js gives them their tooltips). -->
+   <div class="tbrow btnRow" id="nameButtons">
+    <button type="button" id="btnName" class="toggle" aria-pressed="false" disabled>Name</button>
+    <button type="button" id="btnLeast" class="toggle" aria-pressed="false" aria-label="Least popular names" disabled>Least</button>
+    <button type="button" id="btnMost" class="toggle" aria-pressed="false" aria-label="Most popular names" disabled>Most</button>
+    <button type="button" id="btnCompare" class="toggle" aria-pressed="false" aria-label="Compare names" disabled>Compare</button>
+   </div>
+  </div>
+
+  <div id="main">
+  <div id="mapArea">
+    <canvas id="map" tabindex="0" aria-label="Map"></canvas>
+    <div id="zoomLabel" aria-live="polite" title="Map scale: ground feet to one inch of screen"></div>
+    <!-- Rotate (below the north arrow): a drag turns the map; the box shows (and takes) the degrees. -->
+    <div id="rotateBox" hidden>
+      <button type="button" id="btnRotate" aria-pressed="false" title="Rotate: drag on the map to turn it; tap the North arrow to put north back up">Rotate</button>
+      <input id="rotateDeg" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="Rotation in degrees clockwise" hidden>
+    </div>
+    <div id="prompt" hidden></div>
+
+    <!-- The Name button: a name, girls or boys, the years and the shading, over the top of the map (the keyboard covers the bottom). Cancel ends First Name. -->
+    <div id="fnPanel" class="panel" hidden>
+      <div class="mkHead"><span>First Name</span><button type="button" id="fnClose" aria-label="Cancel: end First Name">&#10005;</button></div>
+      <div class="fnBody">
+        <p class="fnHint">Join spellings with + to add them together, for example Catherine + Katherine</p>
+        <div class="fnRow"><label for="fnText">Name</label><input id="fnText" type="text" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go"></div>
+        <div class="fnRow"><span class="fnLabel"></span><label><input type="radio" name="fnSex" id="fnGirls" checked> Girls</label><label><input type="radio" name="fnSex" id="fnBoys"> Boys</label></div>
+        <div class="fnRow"><label for="fnFrom">Years</label><input id="fnFrom" type="number" step="1" inputmode="numeric" disabled><span>to</span><input id="fnTo" type="number" step="1" inputmode="numeric" aria-label="Last year" disabled></div>
+        <div class="fnRow"><label for="fnShow">Shade by</label><select id="fnShow"><option>Babies per 10,000</option><option>Rank in the state</option><option>Number of babies</option></select></div>
+        <p id="fnInfo" aria-live="polite"></p>
+      </div>
+      <div class="mkButtons"><button type="button" id="fnGo" disabled>Show</button><button type="button" id="fnCancel">Cancel</button></div>
+    </div>
+    <!-- Least popular and Most popular: every name with its number of babies; a tap on one shows it on the map. -->
+    <div id="nlPanel" class="panel" hidden>
+      <div class="mkHead"><span id="nlTitle">Most popular names</span><button type="button" id="nlClose" aria-label="Cancel: close the list">&#10005;</button></div>
+      <div class="nlChoices"><select id="nlPlace" aria-label="State" disabled></select><label><input type="radio" name="nlSex" id="nlGirls" checked> Girls</label><label><input type="radio" name="nlSex" id="nlBoys"> Boys</label></div>
+      <div class="nlChoices"><label for="nlFrom">Years</label><input id="nlFrom" type="number" step="1" inputmode="numeric" aria-label="First year" disabled><span>to</span><input id="nlTo" type="number" step="1" inputmode="numeric" aria-label="Last year" disabled><input id="nlFind" type="search" placeholder="Go to" aria-label="Go to the first name that starts with" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div>
+      <div id="nlInfo" aria-live="polite"></div>
+      <div class="nlSorts"><button type="button" id="nlByName" title="Sort by name, A to Z; tap again for Z to A">Name</button><button type="button" id="nlByCount" title="Sort by the number of babies; tap again to reverse">Count</button></div>
+      <div id="nlList" role="listbox" tabindex="0" aria-label="Names and their number of babies"><div id="nlRows" role="presentation"></div></div>
+      <div class="mkButtons"><span id="nlNote">Tap a name for its trend chart.</span><button type="button" id="nlCancel">Cancel</button></div>
+    </div>
+    <!-- Compare names: two girls' or two boys' names in one chart. -->
+    <div id="cpPanel" class="panel" hidden>
+      <div class="mkHead"><span>Compare names</span><button type="button" id="cpClose" aria-label="Cancel: close the window">&#10005;</button></div>
+      <div class="cpRow"><input id="cpA" type="text" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="First name to compare"><span>and</span><input id="cpB" type="text" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Second name to compare"></div>
+      <div class="cpRow"><select id="cpPlace" aria-label="State" disabled></select><label><input type="radio" name="cpSex" id="cpGirls" checked> Girls</label><label><input type="radio" name="cpSex" id="cpBoys"> Boys</label></div>
+      <div class="cpRow"><label for="cpFrom">Years</label><input id="cpFrom" type="number" step="1" inputmode="numeric" aria-label="First year" disabled><span>to</span><input id="cpTo" type="number" step="1" inputmode="numeric" aria-label="Last year" disabled></div>
+      <div id="cpInfo" aria-live="polite"></div>
+      <canvas id="cpCanvas"></canvas>
+      <div class="mkButtons"><button type="button" id="cpGo" disabled>Compare</button><button type="button" id="cpCancel">Cancel</button></div>
+    </div>
+
+    <div id="startPanel">
+      <h1>DrawMap Phone Names2</h1>
+      <p>How popular a first name is, state by state, on a map of the US, for phones and tablets.</p>
+      <p><button id="btnSample" class="big">Show the US map</button><br>
+         <span class="note">US states, counties with population density, major roads, lakes and rivers: about 20 MB is downloaded,
+         28 MB more the first time you use the names, and 16 MB more for small streams if you zoom in close.
+         Wi-Fi is better than a cellular connection.</span></p>
+      <p id="reopenRow" hidden><button id="btnReopen" class="big"></button></p>
+      <p class="note">On a computer you can also open your own folder of Shape files with
+         <b>DrawMap_Names2.cfg</b>: <button id="btnStartOpen">Open Folder&hellip;</button> Phones cannot open folders.</p>
+      <p class="note" id="browserNote" hidden>This browser cannot remember the folder, so you will choose it each time.</p>
+      <input id="folderInput" type="file" webkitdirectory multiple hidden>
+    </div>
+  </div>
+
+  <!-- Under the map (beside it when the phone is turned sideways): the name shown, its trend chart, and the bookmarks. -->
+  <div id="dock">
+    <div id="nameBar" hidden>
+      <div id="nbText"></div>
+      <div id="nbKey"></div>
+      <div class="nbButtons"><button type="button" id="nbList" hidden>&#9664; List</button><button type="button" id="nbEnd" title="End First Name: the map gets its own colors back">End</button></div>
+    </div>
+    <div id="fnChartPanel" hidden>
+      <div id="fnChartInfo"></div>
+      <canvas id="fnChartCanvas"></canvas>
+      <div class="mkButtons"><button type="button" id="fnChartClear">Clear</button><button type="button" id="fnChartSave">Save CSV&hellip;</button><button type="button" id="fnChartCancel">Cancel</button></div>
+    </div>
+    <div id="bmPanel" hidden>
+      <div class="mkHead"><span>Bookmarks</span><button type="button" id="bmPanelClose" aria-label="Cancel: close Bookmarks">&#10005;</button></div>
+      <div id="bmList" class="panelList"></div>
+      <div class="mkButtons"><button type="button" id="bmPanelNew">New&hellip;</button><button type="button" id="bmPanelMark">Mark Here</button><button type="button" id="bmPanelDelete" disabled>Delete</button><button type="button" id="bmPanelCancel">Cancel</button></div>
+    </div>
+  </div>
+  </div>
+
+  <div id="statusbar">
+    <span id="statusText">Tap Show the US map to start.</span>
+    <progress id="progress" max="100" value="0" hidden></progress>
+    <span id="coordText"></span>
+  </div>
+
+  <dialog id="recordDlg">
+    <form method="dialog">
+      <h2 id="recordTitle"></h2>
+      <div id="recordInfo"></div>
+      <div class="tableWrap"><table id="recordTable"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody></tbody></table></div>
+      <div class="buttons"><button type="button" id="recordCopy">Copy</button><button value="close" autofocus title="Close this record; ID stays on for the next tap">Close</button><button value="cancel" title="Close this record and end ID">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="msgDlg">
+    <form method="dialog">
+      <h2 id="msgTitle"></h2>
+      <pre id="msgText"></pre>
+      <div class="buttons"><button value="ok" autofocus>OK</button></div>
+    </form>
+  </dialog>
+  <dialog id="bmDlg">
+    <form method="dialog">
+      <h2>New Bookmark</h2>
+      <p><label for="bmName">Name for the map view now on the screen:</label><br>
+         <input id="bmName" maxlength="80" autocomplete="off"></p>
+      <p id="bmNote" class="note"></p>
+      <div class="buttons"><button value="ok" id="bmSave">Save</button><button type="button" id="bmCancel">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="cfgDlg">
+    <form method="dialog">
+      <h2>Choose the configuration file</h2>
+      <p>This folder has no DrawMap_Names2.cfg or .txt, but has these configuration files:</p>
+      <select id="cfgSelect" size="6"></select>
+      <div class="buttons"><button value="ok" id="cfgOk">Open</button><button value="cancel">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js?v=1"></script>
+</body>
+</html>
