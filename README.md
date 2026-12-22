@@ -3,9 +3,12 @@
 DrawMapWeb_Names2 for phones and tablets: how popular a first name is, state by state, on a map of the US.
 It has the same tools, laid out for fingers and a small screen.
 
-- **Name**, **Least**, **Most** and **Compare** are the second row of buttons. After **Show**, or a tap on a
+- **Name**, **Least**, **Most**, **Compare** and **More ▾** are the second row of buttons. After **Show**, or a tap on a
   name in a list, the map comes back with the name's figures and shades under it, then the trend chart.
   **◀ List** goes back to the list, and **End** takes the name off the map.
+- **More ▾** has **Rising / Falling**, the names that gained or lost the most between the two years, and **Top name by
+  state**, each state colored by its first name. Its slider for the year and its color key are under the map; tap a state
+  for its first five names, and zoom in to see more of the names.
 - The trend chart is kept low so the map stays large: its hint and **Clear**, **Save CSV…** and **Cancel** are on one
   line under it. The hint **Gap: under 5** means a year with fewer than 5 babies, which is not in the names file.
 - The buttons are 32 pixels high or a little more; the rows of the name lists are higher (40), for a finger.
@@ -13,6 +16,7 @@ It has the same tools, laid out for fingers and a small screen.
 - A tap on a state shows its MapTip and, when a name is on the map, puts the state in the chart or takes it off.
 - **Tools ▾** has ID, MapTips, Bookmarks…, Layers in first order and the help.
 - The legend starts folded on a phone: tap LEGEND to open it.
+- The scale box shows feet to one inch of screen, or miles above 5,280 ft, for example `1" = 2.5 mi`.
 - **Go to** in a list finds the first name that starts with the letters typed.
 
 The settings and how the names are counted are described in the README of DrawMapWeb_Names2.
@@ -32,7 +36,7 @@ This site has no map data of its own. `data/us/files.json` lists the files of Dr
 published. After its data or its `DrawMap_Names2.txt` changes, run `tools/make-manifest.ps1` here and publish.
 
 About 20 MB is downloaded for the map, 28 MB more the first time the names are used, and 16 MB more for the
-small streams, which are read only when the map is zoomed in to 1" = 100,000 ft or closer.
+small streams, which are read only when the map is zoomed in to 1" = 18.9 mi (100,000 ft) or closer.
 
 ## Publishing a new version
 
