@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f5f5f5">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="published" content="20261222:11">
+  <meta name="published" content="20261222:17">
   <title>DrawMap Phone Names2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23ffffcc'/%3E%3Cpath d='M1 12 L6 6 L10 9 L15 3' stroke='gray' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='6' cy='6' r='1.6' fill='red'/%3E%3Ccircle cx='10' cy='9' r='1.6' fill='red'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/app.css?v=2">
+  <link rel="stylesheet" href="css/app.css?v=3">
 </head>
 <body>
   <div id="toolbar" role="toolbar" aria-label="Map tools">
@@ -42,13 +42,20 @@
     <button type="button" id="btnLeast" class="toggle" aria-pressed="false" aria-label="Least popular names" disabled>Least</button>
     <button type="button" id="btnMost" class="toggle" aria-pressed="false" aria-label="Most popular names" disabled>Most</button>
     <button type="button" id="btnCompare" class="toggle" aria-pressed="false" aria-label="Compare names" disabled>Compare</button>
+    <span class="menuWrap" id="moreWrap">
+      <button type="button" id="btnMore" aria-haspopup="menu" aria-expanded="false" title="Rising / Falling and Top name by state" disabled>More &#9662;</button>
+      <div id="moreMenu" class="dropMenu" role="menu" hidden>
+        <button type="button" id="btnMoves" class="menuItem" role="menuitemcheckbox" aria-pressed="false" disabled>Rising / Falling</button>
+        <button type="button" id="btnTop" class="menuItem" role="menuitemcheckbox" aria-pressed="false" disabled>Top name by state</button>
+      </div>
+    </span>
    </div>
   </div>
 
   <div id="main">
   <div id="mapArea">
     <canvas id="map" tabindex="0" aria-label="Map"></canvas>
-    <div id="zoomLabel" aria-live="polite" title="Map scale: ground feet to one inch of screen"></div>
+    <div id="zoomLabel" aria-live="polite" title="Map scale: the ground distance to one inch of screen"></div>
     <!-- Rotate (below the north arrow): a drag turns the map; the box shows (and takes) the degrees. -->
     <div id="rotateBox" hidden>
       <button type="button" id="btnRotate" aria-pressed="false" title="Rotate: drag on the map to turn it; tap the North arrow to put north back up">Rotate</button>
@@ -74,8 +81,9 @@
       <div class="mkHead"><span id="nlTitle">Most popular names</span><button type="button" id="nlClose" aria-label="Cancel: close the list">&#10005;</button></div>
       <div class="nlChoices"><select id="nlPlace" aria-label="State" disabled></select><label><input type="radio" name="nlSex" id="nlGirls" checked> Girls</label><label><input type="radio" name="nlSex" id="nlBoys"> Boys</label></div>
       <div class="nlChoices"><label for="nlFrom">Years</label><input id="nlFrom" type="number" step="1" inputmode="numeric" aria-label="First year" disabled><span>to</span><input id="nlTo" type="number" step="1" inputmode="numeric" aria-label="Last year" disabled><input id="nlFind" type="search" placeholder="Go to" aria-label="Go to the first name that starts with" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div>
+      <div id="nlDirs" class="nlChoices" hidden><label><input type="radio" name="nlDir" id="nlRising" checked> Rising</label><label><input type="radio" name="nlDir" id="nlFalling"> Falling</label></div>
       <div id="nlInfo" aria-live="polite"></div>
-      <div class="nlSorts"><button type="button" id="nlByName" title="Sort by name, A to Z; tap again for Z to A">Name</button><button type="button" id="nlByCount" title="Sort by the number of babies; tap again to reverse">Count</button></div>
+      <div class="nlSorts"><button type="button" id="nlByName" title="Sort by name, A to Z; tap again for Z to A">Name</button><span id="nlYear0" hidden></span><span id="nlYear1" hidden></span><button type="button" id="nlByCount" title="Sort by the number of babies; tap again to reverse">Count</button></div>
       <div id="nlList" role="listbox" tabindex="0" aria-label="Names and their number of babies"><div id="nlRows" role="presentation"></div></div>
       <div class="mkButtons"><span id="nlNote">Tap a name for its trend chart.</span><button type="button" id="nlCancel">Cancel</button></div>
     </div>
@@ -111,6 +119,14 @@
       <div id="nbText"></div>
       <div id="nbKey"></div>
       <div class="nbButtons"><button type="button" id="nbList" hidden>&#9664; List</button><button type="button" id="nbEnd" title="End First Name: the map gets its own colors back">End</button></div>
+    </div>
+    <!-- Top name by state: the year, and the key of the colors (the legend is folded on a phone). -->
+    <div id="tnPanel" hidden>
+      <div class="tnRow"><label><input type="radio" name="tnSex" id="tnGirls" checked> Girls</label><label><input type="radio" name="tnSex" id="tnBoys"> Boys</label><b id="tnYearText"></b></div>
+      <input id="tnYear" type="range" step="1" aria-label="Year" disabled>
+      <div id="tnInfo" aria-live="polite"></div>
+      <div id="tnKey"></div>
+      <div class="mkButtons"><button type="button" id="tnCancel">Cancel</button></div>
     </div>
     <div id="fnChartPanel" hidden>
       <div id="fnChartInfo"></div>
@@ -166,6 +182,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="js/app.js?v=2"></script>
+  <script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

@@ -31,12 +31,17 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 #toolbar #nameButtons button:disabled { border-color: #ccc; }
 #toolbar #nameButtons button[aria-pressed="true"] { background: #cce4f7; border-color: #3b84d6; }
 
+#nameButtons > .menuWrap { flex: 1 1 0; }
+#toolbar #btnMore { width: 100%; }
+#toolbar #moreWrap:has([role=menuitemcheckbox][aria-pressed="true"]) #btnMore { background: #cce4f7; border-color: #3b84d6; }
+
 /* Tools list */
 .dropMenu { position: absolute; top: 100%; right: 0; z-index: 60; min-width: 250px; max-width: calc(100vw - 16px); max-height: 75vh; overflow-y: auto; background: #fff; border: 1px solid #a0a0a0; box-shadow: 2px 3px 8px rgba(0,0,0,0.25); padding: 3px 0; }
 .dropMenu hr { border: 0; border-top: 1px solid #ddd; margin: 3px 0; }
-#toolbar #toolsMenu button.menuItem { display: block; width: 100%; text-align: left; border-radius: 0; min-height: 38px; font-size: 15px; padding: 4px 14px 4px 30px; position: relative; white-space: normal; }
-#toolbar #toolsMenu button.menuItem[aria-pressed="true"] { background: #cce4f7; border-color: transparent; }
-#toolbar #toolsMenu button.menuItem[aria-pressed="true"]::before { content: "\2713"; position: absolute; left: 11px; }
+#toolbar #toolsMenu button.menuItem, #toolbar #moreMenu button.menuItem { display: block; width: 100%; text-align: left; border-radius: 0; min-height: 38px; font-size: 15px; padding: 4px 14px 4px 30px; position: relative; white-space: normal; }
+#toolbar #moreMenu button.menuItem { border-color: transparent; }
+#toolbar #toolsMenu button.menuItem[aria-pressed="true"], #toolbar #moreMenu button.menuItem[aria-pressed="true"] { background: #cce4f7; border-color: transparent; }
+#toolbar #toolsMenu button.menuItem[aria-pressed="true"]::before, #toolbar #moreMenu button.menuItem[aria-pressed="true"]::before { content: "\2713"; position: absolute; left: 11px; }
 #toolbar #toolsMenu button.subHead::after { content: "\25B8"; position: absolute; right: 12px; }
 #toolbar #toolsMenu .subWrap.open > button.subHead::after { content: "\25BE"; }
 #toolbar #toolsMenu .subWrap.open > button.subHead { background: #eef3ff; }
@@ -71,8 +76,16 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 #nameBar { border-top: 1px solid #888; display: grid; grid-template-columns: 1fr auto; column-gap: 6px; align-items: center; padding: 4px 6px 4px 8px; font-size: 13px; }
 #nbText { overflow-wrap: anywhere; max-height: 5.2em; overflow-y: auto; }
 #nbKey { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 1px 10px; padding-top: 3px; }
-#nbKey span { white-space: nowrap; }
-#nbKey i { display: inline-block; width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; border: 1px solid #666; }
+#nbKey span, #tnKey span { white-space: nowrap; }
+#nbKey i, #tnKey i { display: inline-block; width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; border: 1px solid #666; }
+/* Top name by state: girls or boys and the year, the slider, the key; Cancel in the lower right corner. */
+#tnPanel { border-top: 1px solid #888; font-size: 13px; }
+.tnRow { display: flex; align-items: center; gap: 14px; padding: 2px 10px 0; font-size: 15px; }
+#tnYearText { margin-left: auto; font-size: 18px; font-variant-numeric: tabular-nums; }
+#tnYear { display: block; font-size: 16px; width: calc(100% - 20px); height: 34px; margin: 0 10px; touch-action: none; }
+#tnInfo { padding: 0 10px 2px; }
+#tnKey { display: flex; flex-wrap: wrap; gap: 1px 10px; padding: 2px 10px 0; }
+#tnPanel .mkButtons { padding: 0 8px 4px; }
 .nbButtons { padding: 0; gap: 5px; }
 .nbButtons button { min-width: 44px; padding: 3px 8px; }
 /* The chart, then one line with what to do at the left and the buttons at the right. */
@@ -116,6 +129,14 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 .nlRow { position: absolute; left: 0; right: 0; height: 40px; line-height: 40px; padding: 0 14px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; box-sizing: border-box; border-bottom: 1px solid #eee; font-size: 16px; }   /* The height is LIST_ROW_PX in app.js. */
 .nlRow span:last-child { font-variant-numeric: tabular-nums; }
 .nlRow.selected { background: #cce4f7; }
+/* Rising / Falling: the babies in the two years, and the change. */
+#nlPanel.moves .nlRow span, .nlSorts span { flex: 0 0 62px; text-align: right; font-variant-numeric: tabular-nums; box-sizing: border-box; }
+#nlPanel.moves .nlRow { gap: 0; }
+#nlPanel.moves .nlRow span:first-child { flex: 1 1 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+#nlPanel.moves .nlRow span:last-child { flex: 0 0 90px; }
+.nlSorts span { background: #f0f0f0; border-top: 1px solid #ccc; border-bottom: 1px solid #ccc; line-height: 32px; font-weight: 600; }
+#nlPanel.moves .nlSorts button { flex: 1 1 0; border-right: 0; }
+#nlPanel.moves .nlSorts button:last-child { flex: 0 0 104px; padding: 3px 13px 3px 0; border-right: 1px solid #ccc; }
 #nlNote { flex: 1; font-size: 13px; color: #444; }
 .cpRow input[type=text] { flex: 1 1 0; min-width: 0; }
 #cpInfo { flex: none; padding: 5px 10px; white-space: pre-wrap; font-size: 13px; }
@@ -180,10 +201,10 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
   .fnRow { margin: 1px 0; }
   .fnHint { display: none; }
   /* The list and the chart get the height: their choices go beside them, or on fewer lines. */
-  #nlPanel:not(.parked) { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto auto auto auto 1fr auto; }
+  #nlPanel:not(.parked) { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto auto auto auto auto 1fr auto; }
   #nlPanel .nlSorts { grid-column: 2; grid-row: 1; }
   #nlList { grid-column: 2; grid-row: 2 / -1; border-left: 1px solid #ccc; }
-  #nlPanel .mkButtons { grid-row: 6; }
+  #nlPanel .mkButtons { grid-row: 7; }
   #cpPanel { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr auto; }
   #cpPanel .mkHead { display: none; }
   #cpCanvas, #cpPanel .mkButtons { grid-column: 1 / -1; }
