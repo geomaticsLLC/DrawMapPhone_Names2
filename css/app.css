@@ -132,19 +132,20 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 #fnInfo { margin: 6px 0 2px; font-size: 14px; white-space: pre-wrap; }
 #cpGo { font-weight: 600; }
 /* Show, the button the Enter key presses: bold, and a darker gray than the others. */
-#fnPanel #fnGo { font-weight: bold; background: #b4b4b4; border: 1px solid #666; }
-#fnPanel #fnGo:hover:enabled, #fnPanel #fnGo:active:enabled { background: #a2a2a2; }
-#fnPanel #fnGo:disabled { color: #666; border-color: #999; }
-#nlPanel, #cpPanel { bottom: 0; }
+:is(#fnGo, #byGo, #nlGo) { font-weight: bold; background: #b4b4b4; border: 1px solid #666; }
+:is(#fnGo, #byGo, #nlGo):hover:enabled, :is(#fnGo, #byGo, #nlGo):active:enabled { background: #a2a2a2; }
+:is(#fnGo, #byGo, #nlGo):disabled { color: #666; border-color: #999; }
+#nlPanel, #cpPanel, #byPanel { bottom: 0; }
 #nlPanel.parked { display: none; }
 .nlChoices, .cpRow { flex: none; padding: 5px 10px 0; }
-#nlPlace, #cpPlace { width: 72px; }
+#nlPlace, #cpPlace, #byPlace { width: 72px; }
 #nlFind { flex: 1; min-width: 60px; }
 #nlFind.none { background: #ffe9e6; }
-#nlInfo { flex: none; padding: 3px 10px; font-size: 13px; }
+#nlInfo { white-space: pre-line; flex: none; padding: 3px 10px; font-size: 13px; }
+#nlPart input { flex: 1 1 0; min-width: 50px; }
 .nlSorts { flex: none; display: flex; }
 .nlSorts button { flex: 3; min-height: 34px; padding: 3px 12px; text-align: left; background: #f0f0f0; border: 1px solid #ccc; font-weight: 600; }
-.nlSorts button + button { flex: 2; text-align: right; border-left: 0; }
+.nlSorts button ~ button { flex: 2; text-align: right; border-left: 0; }
 #nlList { position: relative; flex: 1 1 0; min-height: 80px; overflow-y: auto; border-bottom: 1px solid #ccc; outline: none; overscroll-behavior: contain; }
 #nlRows { position: relative; }
 .nlRow { position: absolute; left: 0; right: 0; height: 40px; line-height: 40px; padding: 0 14px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; box-sizing: border-box; border-bottom: 1px solid #eee; font-size: 16px; }   /* The height is LIST_ROW_PX in app.js. */
@@ -160,8 +161,8 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 #nlPanel.moves .nlSorts button:last-child { flex: 0 0 104px; padding: 3px 13px 3px 0; border-right: 1px solid #ccc; }
 #nlNote { flex: 1; font-size: 13px; color: #444; }
 .cpRow input[type=text] { flex: 1 1 0; min-width: 0; }
-#cpInfo { flex: none; padding: 5px 10px; white-space: pre-wrap; font-size: 13px; }
-#cpCanvas { display: block; width: 100%; flex: 1 1 0; min-height: 110px; touch-action: none; border-top: 1px solid #ccc; border-bottom: 1px solid #ccc; font-size: 13px; }
+#cpInfo, #byInfo { flex: none; padding: 5px 10px; white-space: pre-wrap; font-size: 13px; }
+#cpCanvas, #byCanvas { display: block; width: 100%; flex: 1 1 0; min-height: 110px; touch-action: none; border-top: 1px solid #ccc; border-bottom: 1px solid #ccc; font-size: 13px; }
 
 /* Start panel */
 #startPanel { position: absolute; inset: 0; z-index: 30; overflow: auto; padding: 20px 18px; background: #fff; font-size: 16px; line-height: 1.45; }
@@ -205,7 +206,7 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
 
 /* On a phone a list, or Compare names, takes the room of the chart too. */
 @media (max-width: 599px), (max-height: 599px) {
-  #main:has(#cpPanel:not([hidden])) #dock, #main:has(#nlPanel:not([hidden]):not(.parked)) #dock { display: none; }
+  #main:has(#cpPanel:not([hidden])) #dock, #main:has(#byPanel:not([hidden])) #dock, #main:has(#nlPanel:not([hidden]):not(.parked)) #dock { display: none; }
 }
 
 /* A phone held sideways: one toolbar row, and the chart beside the map. */
@@ -226,10 +227,10 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
   #nlPanel .nlSorts { grid-column: 2; grid-row: 1; }
   #nlList { grid-column: 2; grid-row: 2 / -1; border-left: 1px solid #ccc; }
   #nlPanel .mkButtons { grid-row: 7; }
-  #cpPanel { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr auto; }
-  #cpPanel .mkHead { display: none; }
-  #cpCanvas, #cpPanel .mkButtons { grid-column: 1 / -1; }
-  #cpCanvas { height: 100%; min-height: 0; margin-top: 4px; }
+  #cpPanel, #byPanel { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr auto; }
+  #cpPanel .mkHead, #byPanel .mkHead { display: none; }
+  #cpCanvas, #cpPanel .mkButtons, #byInfo, #byCanvas, #byPanel .mkButtons { grid-column: 1 / -1; }
+  #cpCanvas, #byCanvas { height: 100%; min-height: 0; margin-top: 4px; }
   .mkButtons { padding: 3px 8px; }
   dialog.sheet[open] { max-height: 60dvh; left: auto; margin: 0; }
   dialog.sheet form { max-height: calc(60dvh - 2px); }
@@ -239,5 +240,5 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
 @media (min-width: 600px) and (min-height: 600px) {
   #fnPanel { left: auto; width: 440px; border-left: 1px solid #888; }
   #nlPanel { right: auto; width: 330px; border-right: 1px solid #888; }
-  #cpPanel { left: auto; width: min(620px, 100%); top: auto; height: min(560px, 100%); border: 1px solid #888; }
+  #cpPanel, #byPanel { left: auto; width: min(620px, 100%); top: auto; height: min(560px, 100%); border: 1px solid #888; }
 }

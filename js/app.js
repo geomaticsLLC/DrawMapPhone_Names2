@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=5';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=5';
-import { geodeticDistance } from './geo.js?v=5';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=6';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=6';
+import { geodeticDistance } from './geo.js?v=6';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -43,6 +43,8 @@ const HELP_TEXT =
   'Compare: two girls\' or two boys\' names in one chart.\n' +
   'More, Rising / Falling: the names that rose or fell the most from the first year to the last, with their babies in the two years.  ' +
   'Change is in babies per 10,000 of that sex.\n' +
+  'More, Birth year: when the people with a name were born, and so about how old they are.  The pale band is the middle half of them; people who have died count too.\n' +
+  'More, Starts / Ends with: the names that start or end with the letters you type, or both.  Show puts them all on the map, added together.  You can type Mar* or *lyn in Name, Compare and Birth year too.\n' +
   'More, Top name by state: each state\'s first name, on the map.  Move the slider to change the year, or choose from the list, which has the top name of each year for a state or All; tap a state for its first five names; zoom in to see more names.\n' +
   'The years are the same everywhere.  A name given to fewer than 5 babies in a state in a year is not in the Social Security file: "fewer than 5" is not 0.\n\n' +
   'Tools ▾:\n' +
@@ -60,7 +62,7 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261223:06';
+const PUBLISHED = '20261223:06.1';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
@@ -70,13 +72,13 @@ const ui = {
   bookmarks: $('btnBookmarks'),
   tools: $('btnTools'), toolsMenu: $('toolsMenu'),
   prompt: $('prompt'), start: $('startPanel'),
-  firstName: $('btnName'), least: $('btnLeast'), most: $('btnMost'), moves: $('btnMoves'), top: $('btnTop'), more: $('btnMore'), compare: $('btnCompare'),
+  firstName: $('btnName'), least: $('btnLeast'), most: $('btnMost'), moves: $('btnMoves'), top: $('btnTop'), more: $('btnMore'), compare: $('btnCompare'), birth: $('btnBirth'), part: $('btnPart'),
   status: $('statusText'), progress: $('progress'), coords: $('coordText'),
   rotate: $('btnRotate'), rotateDeg: $('rotateDeg'), rotateBox: $('rotateBox'),
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=5', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=6', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -422,7 +424,7 @@ function setZoom(z) {
   ui.zoomIn.disabled = !(loaded && zoomFactor < MAX_ZOOM);
   ui.zoomOut.disabled = !(loaded && zoomFactor > MIN_ZOOM);
   for (const b of [ui.full, ui.zoomWindow, ui.drag, ui.id, ui.bookmarks, $('btnOrder')]) b.disabled = !loaded;
-  for (const b of [ui.firstName, ui.least, ui.most, ui.moves, ui.top, ui.more, ui.compare]) b.disabled = !loaded || nameLayer < 0;   // They need LAYERn_NAMES_FILE.
+  for (const b of [ui.firstName, ui.least, ui.most, ui.moves, ui.top, ui.more, ui.compare, ui.birth, ui.part]) b.disabled = !loaded || nameLayer < 0;   // They need LAYERn_NAMES_FILE.
   recordView();
   updateHistoryButtons();
   if (loaded) computeTransform(W, H);
@@ -1527,7 +1529,7 @@ document.addEventListener('keydown', (e) => {
   if (!ui.toolsMenu.hidden) closeToolsMenu();
   else if (!$('moreMenu').hidden) closeMoreMenu();
   else if (rotateMode) setRotateMode(false);
-  else if (toolWin || nameListOpen() || compareOpen()) { closeToolWin(); closeNameList(); closeCompare(); }   // First Name, Bookmarks; Least or Most popular; Compare names.
+  else if (toolWin || nameListOpen() || compareOpen() || birthOpen()) { closeToolWin(); closeNameList(); closeCompare(); closeBirth(); }   // First Name, Bookmarks; Least or Most popular; Compare names.
   else if (idMode) setIdMode(false);
   else if (zoomWindowMode) setZoomWindowMode(false);
   else if (dragMode) setDragMode(false);
@@ -1554,7 +1556,7 @@ $('toolbar').addEventListener('click', (e) => {
   const isTool = b === ui.zoomWindow || b === ui.drag || b === ui.id || b === ui.bookmarks;
   if (isTool) {
     endOtherTools(b);
-    if (smallScreen()) { closeCompare(); closeNameList(); }   // They cover the map.
+    if (smallScreen()) { closeCompare(); closeBirth(); closeNameList(); }   // They cover the map.
   }
 });
 
@@ -2344,7 +2346,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=5');
+    const m = await import('./testhooks.js?v=6');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2441,7 +2443,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=5', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=6', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
@@ -2470,12 +2472,14 @@ function setupNames() {
   ui.moves.title = why || 'List the names that rose or fell the most from the first year to the last';
   ui.top.title = why || "Color the states by their most popular girls' or boys' name, year by year";
   ui.compare.title = why || "Compare two girls' or two boys' names, year by year";
+  ui.birth.title = why || 'When the people with a name were born, and so about how old they are';
+  ui.part.title = why || 'List or map the names that start or end with some letters';
 }
 
 /** A new folder: First Name starts again (the names file is read again if it is another one). */
 function resetNames() {
   if (toolWin && (toolWin.button === ui.firstName || toolWin.button === ui.top)) closeToolWin();
-  closeCompare();
+  closeCompare(); closeBirth();
   closeNameList();
   clearNames();
   nameIdx = null;
@@ -2528,10 +2532,10 @@ async function openFirstName(quiet = false) {
     const p = $('fnPanel');
     if (!namesOn) { closeToolWin(); return; }
     p.hidden = !p.hidden;
-    if (!p.hidden) closeCompare();
+    if (!p.hidden) { closeCompare(); closeBirth(); }
     return;
   }
-  if (!quiet) { closeCompare(); parkNameList(); }
+  if (!quiet) { closeCompare(); closeBirth(); parkNameList(); }
   endOtherTools(ui.firstName);
   const panel = $('fnPanel'), input = $('fnText');
   input.value = nameLastText;
@@ -2962,7 +2966,7 @@ function seriesCount(s, y0, y1) { return s.years.slice(y0 - nameIdx.firstYear, y
 
 /** The babies of a line in the chart's years ("<5": too few in every year to be in the file). */
 function nameKeyCount(s, view = trendView) {
-  const n = seriesCount(s, view.y0, view.y1);
+  const n = view.keyAll ? seriesCount(s, nameIdx.firstYear, nameIdx.lastYear) : seriesCount(s, view.y0, view.y1);      // keyAll: of every year (Birth year).
   return n > 0 ? nameNum(n, 0) : '<5';
 }
 
@@ -3218,6 +3222,7 @@ new ResizeObserver(() => drawNameChart()).observe($('fnChartCanvas'));
 const LIST_ROW_PX = 40;             // High enough for a finger.
 let nameListMost = false;           // The open list shows the most popular first (Rising / Falling: the names that rose).
 let nameListMoves = false;          // The open list is Rising / Falling.
+let nameListPart = false;           // The open list is Starts / Ends with.
 let nameListRows = [];              // [{name, count}], in the order shown; Rising / Falling: {name, from, to, change}.
 let nameListSort = 0;               // 0 = by count, 2 = by count the other way round, 1 = by name A-Z, -1 = Z-A.
 let nameListAt = -1;                // The row chosen, or -1.
@@ -3236,28 +3241,31 @@ function parkNameList() { if (nameListOpen() && smallScreen()) { $('nlPanel').cl
 function unparkNameList() {
   $('nlPanel').classList.remove('parked');
   $('fnPanel').hidden = true;
-  closeCompare();
+  closeCompare(); closeBirth();
   drawNameList();
   showNameBar();
 }
 
-async function showNameList(most, moves = false) {
+async function showNameList(most, moves = false, part = false) {
   if (!data || nameLayer < 0) return;
   if (nameListOpen()) {
     const parked = nameListParked();
-    if (nameListMoves === moves && (moves || nameListMost === most)) { if (parked) unparkNameList(); else closeNameList(); return; }  // The same button again closes the list.
+    if (nameListMoves === moves && nameListPart === part && (moves || part || nameListMost === most)) { if (parked) unparkNameList(); else closeNameList(); return; }  // The same button again closes the list.
     if (parked) unparkNameList();
     nameListMost = most;
     nameListMoves = moves;
+    nameListPart = part;
     nameListSort = 0;
     showNameListTitle();
+    if (part) $('nlStart').focus();
     await updateNameList();
     return;
   }
-  closeCompare();
+  closeCompare(); closeBirth();
   if (toolWin && toolWin.button === ui.firstName) { if (namesOn) $('fnPanel').hidden = true; else closeToolWin(); }
   nameListMost = most;
   nameListMoves = moves;
+  nameListPart = part;
   nameListSort = 0;
   showNameListTitle();
   nameListRows = [];
@@ -3274,7 +3282,7 @@ async function showNameList(most, moves = false) {
   panel.hidden = false;
   showListButtons();
   drawNameList();
-  $('nlList').focus();
+  $(part ? 'nlStart' : 'nlList').focus();
   if (!(await readNames())) { if (seq === nameListSeq) closeNameList(); return; }
   if (seq !== nameListSeq) return;                           // Closed meanwhile.
   const f = await stateFeatureAt(centerLon, centerLat);
@@ -3287,9 +3295,11 @@ async function showNameList(most, moves = false) {
 }
 
 function showNameListTitle() {
-  $('nlTitle').textContent = nameListMoves ? (nameListMost ? 'Rising names' : 'Falling names') : nameListMost ? 'Most popular names' : 'Least popular names';
+  $('nlTitle').textContent = nameListPart ? 'Starts / Ends with' : nameListMoves ? (nameListMost ? 'Rising names' : 'Falling names') : nameListMost ? 'Most popular names' : 'Least popular names';
   showListButtons();
   $('nlPanel').classList.toggle('moves', nameListMoves);
+  $('nlPanel').classList.toggle('part', nameListPart);
+  $('nlPart').hidden = $('nlGo').hidden = !nameListPart;
   $('nlDirs').hidden = $('nlYear0').hidden = $('nlYear1').hidden = !nameListMoves;
   $(nameListMost ? 'nlRising' : 'nlFalling').checked = true;
   $('nlByCount').title = nameListMoves ? 'Sort by the change in babies per 10,000 of that sex; again to reverse' : 'Sort by the number of babies; again to reverse';
@@ -3299,9 +3309,10 @@ function showNameListTitle() {
 /** The button of the open list is down. */
 function showListButtons() {
   const open = nameListOpen();
-  ui.least.setAttribute('aria-pressed', String(open && !nameListMoves && !nameListMost));
-  ui.most.setAttribute('aria-pressed', String(open && !nameListMoves && nameListMost));
+  ui.least.setAttribute('aria-pressed', String(open && !nameListMoves && !nameListPart && !nameListMost));
+  ui.most.setAttribute('aria-pressed', String(open && !nameListMoves && !nameListPart && nameListMost));
   ui.moves.setAttribute('aria-pressed', String(open && nameListMoves));
+  ui.part.setAttribute('aria-pressed', String(open && nameListPart));
 }
 
 /** Rising or Falling was chosen. */
@@ -3345,13 +3356,38 @@ async function updateNameList() {
   if (!nameListOpen() || !nameIdx || place.disabled) return;
   const [y0, y1] = currentNameYears(), seq = ++nameListSeq;
   if (nameListMoves) { await updateMoves(place.selectedIndex - 1, y0, y1, seq); return; }
-  const r = await namesRequest('totals', { state: place.selectedIndex - 1, sex: $('nlGirls').checked ? NAME_GIRLS : NAME_BOYS, y0, y1, most: nameListMostFirst(), sort: nameListSort === 2 ? 0 : nameListSort });
+  const part = nameListPart ? { start: partText('nlStart'), end: partText('nlEnd') } : undefined, none = nameListPart && !part.start && !part.end;
+  $('nlGo').disabled = true;                                 // Until the list is there.
+  const r = none ? { names: [] } : await namesRequest('totals', { state: place.selectedIndex - 1, sex: $('nlGirls').checked ? NAME_GIRLS : NAME_BOYS, y0, y1, most: nameListMostFirst(), sort: nameListSort === 2 ? 0 : nameListSort, part });
   if (seq !== nameListSeq) return;
   nameListRows = r.names.map((name, i) => ({ name, count: r.counts[i] }));
   nameListAt = -1;
   $('nlList').scrollTop = 0;
   drawNameList();
-  $('nlInfo').textContent = `${y0 === y1 ? y0 : `${y0} to ${y1}`}: ${nameNum(nameListRows.length, 0)} names`;
+  $('nlGo').disabled = !nameListRows.length;
+  $('nlInfo').textContent = none ? 'Type the first or the last letters.' : `${y0 === y1 ? y0 : `${y0} to ${y1}`}: ${nameNum(nameListRows.length, 0)} ${part && nameListRows.length === 1 ? 'name' : 'names'}`
+    + (part ? partBabies(r) : '');
+}
+
+/** The letters typed in a box of Starts / Ends with. */
+function partText(id) { return $(id).value.replace(/[^\p{L}]/gu, ''); }
+
+/** The babies with the names listed, and their share of that sex. */
+function partBabies(r) {
+  const n = r.counts.reduce((sum, c) => sum + c, 0), share = r.total > 0 ? n * 100 / r.total : 0;
+  return n === 0 ? '' : `\n${nameNum(n, 0)} babies, ${share < 0.01 ? 'under 0.01' : nameShareText(share)}% of the ${$('nlGirls').checked ? 'girls' : 'boys'}`;
+}
+
+/** Show: all the names listed on the map, added together as if they were one name. */
+function showListedPart() {
+  if (!nameListPart || $('nlGo').disabled) return;
+  nameListAt = -1;
+  drawNameList();
+  return showListedName(partTitle());
+}
+function partTitle() {
+  const s = partText('nlStart');
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() + '*' + partText('nlEnd').toLowerCase();
 }
 
 /** Fill the Rising / Falling list. */
@@ -3426,7 +3462,7 @@ async function showListedName(name) {
   if (!toolWin || toolWin.button !== ui.firstName) {
     await openFirstName(true);                                   // At once: the names were read for the list.
     if (!toolWin || toolWin.button !== ui.firstName) return;
-    if (nameListAt < 0 || nameListRows[nameListAt].name !== name) return;    // Another row was chosen meanwhile.
+    if (nameListAt < 0 ? name !== partTitle() : nameListRows[nameListAt].name !== name) return;    // Another row was chosen meanwhile.
   }
   $('fnText').value = name;
   $($('nlGirls').checked ? 'fnGirls' : 'fnBoys').checked = true;
@@ -3440,6 +3476,12 @@ $('nlRising').onchange = $('nlFalling').onchange = () => chooseMoves($('nlRising
 $('nlPlace').onchange = updateNameList;
 $('nlGirls').onchange = $('nlBoys').onchange = updateNameList;
 ui.moves.onclick = () => { closeMoreMenu(); showNameList(true, true); };
+ui.part.onclick = () => { closeMoreMenu(); showNameList(true, false, true); };
+$('nlStart').oninput = $('nlEnd').oninput = updateNameList;
+$('nlGo').onclick = showListedPart;
+$('nlPanel').addEventListener('keydown', (e) => {            // Enter is Show in Starts / Ends with (on a button or in an open list it is theirs).
+  if (e.key === 'Enter' && nameListPart && !e.target.closest('button, select, #nlFind')) { e.preventDefault(); document.activeElement?.blur(); showListedPart(); }
+});
 $('nlByName').onclick = () => sortNameList(nameListSort === 1 ? -1 : 1);
 $('nlByCount').onclick = () => sortNameList(nameListSort === 0 ? 2 : 0);
 $('nlCancel').onclick = $('nlClose').onclick = closeNameList;
@@ -3467,6 +3509,7 @@ function compareOpen() { return !$('cpPanel').hidden; }
 async function toggleCompare() {
   if (!data || nameLayer < 0) return;
   if (compareOpen()) { closeCompare(); return; }             // The same button again closes it.
+  closeBirth();
   parkNameList();
   if (toolWin && toolWin.button === ui.firstName) { if (namesOn) $('fnPanel').hidden = true; else closeToolWin(); }
   const panel = $('cpPanel'), place = $('cpPlace'), seq = ++compareSeq;
@@ -3488,7 +3531,7 @@ async function toggleCompare() {
   place.selectedIndex = f >= 0 ? nameStateOf[f] + 1 : 0;
   place.disabled = $('cpGo').disabled = false;
   setNameYearRange('cp');
-  $('cpInfo').textContent = 'Join spellings with + to add them together.';
+  $('cpInfo').textContent = 'Join spellings with + to add them together.  Mar* is every name that starts with Mar, *lyn every one that ends with lyn.';
   drawNameChart(compareView);
 }
 
@@ -3558,6 +3601,125 @@ for (const id of ['cpA', 'cpB']) $(id).onkeydown = (e) => { if (e.key === 'Enter
 for (const type of ['pointermove', 'pointerdown']) $('cpCanvas').addEventListener(type, (e) => nameChartPointer(compareView, e));
 $('cpCanvas').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && compareView.hover >= 0) { compareView.hover = -1; drawNameChart(compareView); } });
 new ResizeObserver(() => drawNameChart(compareView)).observe($('cpCanvas'));
+
+// ======================================================================================
+// Birth year: when the people with a name were born (as MainForm.NamesBirth.vb in DrawMapPC_Names2).
+//   Type a name (spellings joined with + are added together) and press Show: the chart has the babies of every year of the
+//   names file, with the years in which the middle half of them were born in a pale band, and the text gives those years, the
+//   middle one and the year with the most.  It starts with All, the states added together, as people move; Girls or Boys and the
+//   state change it at once.  The years of the other windows do not matter here.  The file has births, so people who have
+//   died count too.  The map does not change.  The same button again, Cancel or Esc closes the window.
+let birthAsked = null;              // The name Show was pressed for.
+let birthSeq = 0;                   // Raised with each search and on closing, so an older answer is dropped.
+const birthView = {
+  canvas: $('byCanvas'), emptyText: 'Type a name and press Show.', hover: -1, series: [], show: NAME_COUNT, y0: 0, y1: 0, keyAll: true,
+  get open() { return birthOpen(); },
+};
+
+function birthOpen() { return !$('byPanel').hidden; }
+
+async function toggleBirth() {
+  if (!data || nameLayer < 0) return;
+  if (birthOpen()) { closeBirth(); return; }                 // The same button again closes it.
+  closeCompare();
+  parkNameList();
+  if (toolWin && toolWin.button === ui.firstName) { if (namesOn) $('fnPanel').hidden = true; else closeToolWin(); }
+  const panel = $('byPanel'), place = $('byPlace'), seq = ++birthSeq;
+  $(nameSex === NAME_GIRLS ? 'byGirls' : 'byBoys').checked = true;
+  if (!$('byName').value && namesOn) $('byName').value = nameTitle;       // The name on the map now.
+  place.replaceChildren();
+  place.disabled = $('byGo').disabled = true;
+  $('byInfo').textContent = 'Reading the names file...';
+  panel.hidden = false;
+  ui.birth.setAttribute('aria-pressed', 'true');
+  $('byName').focus();
+  $('byName').select();
+  if (!(await readNames())) { if (seq === birthSeq) closeBirth(); return; }
+  if (seq !== birthSeq) return;                              // Closed meanwhile.
+  place.append(...['All', ...nameIdx.states].map((t) => new Option(t, t)));
+  place.selectedIndex = 0;
+  place.disabled = $('byGo').disabled = false;
+  $('byInfo').textContent = 'Join spellings with + to add them together.  Mar* is every name that starts with Mar, *lyn every one that ends with lyn.';
+  drawNameChart(birthView);
+}
+
+function closeBirth() {
+  birthSeq++;
+  birthAsked = null;
+  birthView.series = [];
+  birthView.hover = -1;
+  if (!birthOpen()) return;
+  $('byPanel').hidden = true;
+  ui.birth.setAttribute('aria-pressed', 'false');
+  if (nameListParked() && !namesOn) unparkNameList();        // The list it was opened over.
+  canvas.focus();
+}
+
+/** When the babies of a line were born: {total, from, mid, to (the years by which a quarter, half and three quarters of them
+ *  were born), peak (the first year with the most), most}; null when there are none. */
+function birthFigures(years) {
+  const total = years.reduce((n, y) => n + y.count, 0);
+  if (!total) return null;
+  const yearOf = (quarters) => {
+    let sum = 0, i = 0;
+    while ((sum += years[i].count) * 4 < total * quarters) i++;
+    return nameIdx.firstYear + i;
+  };
+  const most = Math.max(...years.map((y) => y.count));
+  return { total, from: yearOf(1), mid: yearOf(2), to: yearOf(3), peak: nameIdx.firstYear + years.findIndex((y) => y.count === most), most };
+}
+
+/** Put the name in the chart.  asked: the Show button; otherwise a setting changed, which only matters once a name is shown. */
+async function showBirth(asked) {
+  if (!birthOpen() || !nameIdx || $('byPlace').disabled) return;
+  if (asked) document.activeElement?.blur();                 // The keyboard goes, so the chart shows.
+  if (asked) birthAsked = $('byName').value;
+  if (birthAsked === null) return;
+  const seq = ++birthSeq, state = $('byPlace').selectedIndex > 0 ? $('byPlace').selectedIndex - 1 : NAME_ALL_STATES;
+  const sex = $('byGirls').checked ? NAME_GIRLS : NAME_BOYS;
+  const look = await namesRequest('lookup', { names: birthAsked.split(/[+,]/).map((s) => s.trim()).filter(Boolean) });
+  if (seq !== birthSeq) return;
+  const problem = look.unknown.length ? `Not in the names file: ${look.unknown.join(', ')}.  It has only names given to 5 or more babies in a state in one year.`
+    : !look.ids.length ? 'Type a first name.' : '';
+  birthView.series = [];
+  if (problem) {
+    birthAsked = null;
+    $('byInfo').textContent = problem;
+    drawNameChart(birthView);
+    return;
+  }
+  const { years } = await namesRequest('years', { ids: look.ids, state, sex });
+  if (seq !== birthSeq) return;
+  const title = look.spelled.join(' + '), f = birthFigures(years);
+  $('byInfo').textContent = birthText(title, state, sex, f);
+  if (f) {
+    birthView.series = [{ state, sex, slot: 0, title, years }];
+    birthView.y0 = f.from;
+    birthView.y1 = f.to;
+  }
+  drawNameChart(birthView);
+}
+
+function birthText(title, state, sex, f) {
+  const who = `${title}, ${sex === NAME_GIRLS ? 'girls' : 'boys'} born in ${state === NAME_ALL_STATES ? 'all the states' : nameStateText(state)}`;
+  if (!f) return `${who}: fewer than 5 babies in every year.`;
+  const now = new Date().getFullYear(), age = (y) => Math.max(0, now - y);
+  const half = f.from === f.to ? `At least half were born in ${f.from}: age ${age(f.from)} in ${now}.`
+    : `The middle half were born from ${f.from} to ${f.to}: age ${age(f.to)} to ${age(f.from)} in ${now}.`;
+  return `${who}: ${nameNum(f.total, 0)} babies, ${nameIdx.firstYear} to ${nameIdx.lastYear}.\n${half}\n` +
+    `Middle year: ${f.mid} (age ${age(f.mid)}).  Most in one year: ${f.peak} (${nameNum(f.most, 0)}).  People who have died count too.`;
+}
+
+ui.birth.onclick = () => { closeMoreMenu(); toggleBirth(); };
+$('byGo').onclick = () => showBirth(true);
+$('byGirls').onchange = $('byBoys').onchange = $('byPlace').onchange = () => showBirth(false);
+$('byCancel').onclick = $('byClose').onclick = closeBirth;
+$('byPanel').addEventListener('keydown', (e) => {            // Enter anywhere in the window is Show (on a button or in an open list it is theirs).
+  if (e.key === 'Enter' && !e.target.closest('button, select') && !$('byGo').disabled) { e.preventDefault(); showBirth(true); }
+});
+for (const type of ['pointermove', 'pointerdown']) $('byCanvas').addEventListener(type, (e) => nameChartPointer(birthView, e));
+$('byCanvas').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && birthView.hover >= 0) { birthView.hover = -1; drawNameChart(birthView); } });
+new ResizeObserver(() => drawNameChart(birthView)).observe($('byCanvas'));
 
 // ======================================================================================
 // Top name by state (as MainForm.NamesTop.vb in DrawMapPC_Names2): the map shows each state's most popular girls' or boys'
@@ -3758,7 +3920,7 @@ async function toggleTopNames() {
   if (!data || nameLayer < 0) return;
   if (toolWin && toolWin.button === ui.top) { closeToolWin(); return; }      // The same button again closes it.
   endOtherTools(ui.top);
-  if (smallScreen()) { closeCompare(); closeNameList(); }    // They cover the map.
+  if (smallScreen()) { closeCompare(); closeBirth(); closeNameList(); }    // They cover the map.
   const panel = $('tnPanel');
   $(nameSex === NAME_GIRLS ? 'tnGirls' : 'tnBoys').checked = true;
   $('tnYear').disabled = $('tnYearPick').disabled = $('tnPlace').disabled = $('tnList').disabled = true;
@@ -3787,7 +3949,7 @@ $('tnCancel').onclick = closeToolWin;
 function getState() {
   return { cfg, data, zoomFactor, centerLon, centerLat, W, H, dpr, mapImageView, renderBusy, symbols: cfg ? symbolsForWorker() : null,
     toScreen: (lon, lat) => toScreen(lon, lat),
-    names: { on: namesOn, title: nameTitle, sex: nameSex, years: [nameYear0, nameYear1], chart: nameChart.map((s) => nameStateText(s.state)), keyCounts: nameChart.map((s) => nameKeyCount(s)), legend: { title: legendTitleRect, rows: legendRows, folds: legendFoldRects.filter(Boolean).length }, compare: compareView.series.map((s) => ({ title: s.title, state: nameStateText(s.state), key: nameKeyCount(s, compareView) })), parked: nameListParked(), follows: nameChartFollows, list: nameListRows, idx: nameIdx, top: { on: topOn, year: topYear, sex: topSex, legend: nameLegend, labels: topLabels, spots: topSpots, fill: nameFill, tip: mapTip && mapTip.text } } };
+    names: { on: namesOn, birth: birthView, birthFigures, birthText, partBabies, title: nameTitle, sex: nameSex, years: [nameYear0, nameYear1], chart: nameChart.map((s) => nameStateText(s.state)), keyCounts: nameChart.map((s) => nameKeyCount(s)), legend: { title: legendTitleRect, rows: legendRows, folds: legendFoldRects.filter(Boolean).length }, compare: compareView.series.map((s) => ({ title: s.title, state: nameStateText(s.state), key: nameKeyCount(s, compareView) })), parked: nameListParked(), follows: nameChartFollows, list: nameListRows, idx: nameIdx, top: { on: topOn, year: topYear, sex: topSex, legend: nameLegend, labels: topLabels, spots: topSpots, fill: nameFill, tip: mapTip && mapTip.text } } };
 }
 function setView(z, lon, lat) {
   if (lon !== undefined) { centerLon = lon; centerLat = lat; }

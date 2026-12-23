@@ -8,7 +8,9 @@ It has the same tools, laid out for fingers and a small screen.
   **◀ List** goes back to the list, and **End** takes the name off the map.
 - **More ▾** has **Rising / Falling**, the names that gained or lost the most between the two years, and **Top name by
   state**, each state colored by its first name. Its **Year** list, its slider for the year and its color key are under the map; tap a state
-  for its first five names, and zoom in to see more of the names.
+  for its first five names, and zoom in to see more of the names. It also has **Birth year**, when the people with a name
+  were born and about how old they are, and **Starts / Ends with**, the names that start or end with the letters you type.
+  Its **Show** puts all of them on the map, added together; `Mar*` or `*lyn` can be typed in Name, Compare and Birth year too.
 - The trend chart is kept low so the map stays large: its hint and **Clear**, **Save CSV…** and **Cancel** are on one
   line under it. The hint **Gap: under 5** means a year with fewer than 5 babies, which is not in the names file.
 - The buttons are 32 pixels high or a little more; the rows of the name lists are higher (40), for a finger.
@@ -25,7 +27,7 @@ The settings and how the names are counted are described in the README of DrawMa
 
 - No mouse: figures show after a tap, not when resting on a state. A MapTip and the chart use the same tap.
 - No keyboard shortcuts and no pan buttons; the windows cannot be moved or resized.
-- On a phone the lists and Compare cover the map. On a tablet the list is beside the map.
+- On a phone the lists, Compare and Birth year cover the map. On a tablet the list is beside the map.
 - **Open Folder…** needs a computer: phones cannot open folders.
 - iPhone and iPad need iOS 16.4 or later.
 
