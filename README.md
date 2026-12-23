@@ -7,7 +7,7 @@ It has the same tools, laid out for fingers and a small screen.
   name in a list, the map comes back with the name's figures and shades under it, then the trend chart.
   **◀ List** goes back to the list, and **End** takes the name off the map.
 - **More ▾** has **Rising / Falling**, the names that gained or lost the most between the two years, and **Top name by
-  state**, each state colored by its first name. Its slider for the year and its color key are under the map; tap a state
+  state**, each state colored by its first name. Its **Year** list, its slider for the year and its color key are under the map; tap a state
   for its first five names, and zoom in to see more of the names.
 - The trend chart is kept low so the map stays large: its hint and **Clear**, **Save CSV…** and **Cancel** are on one
   line under it. The hint **Gap: under 5** means a year with fewer than 5 babies, which is not in the names file.

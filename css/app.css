@@ -81,8 +81,12 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 /* Top name by state: girls or boys and the year, the slider, the key; Cancel in the lower right corner. */
 #tnPanel { border-top: 1px solid #888; font-size: 13px; }
 .tnRow { display: flex; align-items: center; gap: 14px; padding: 2px 10px 0; font-size: 15px; }
-#tnYearText { margin-left: auto; font-size: 18px; font-variant-numeric: tabular-nums; }
+.tnYearLabel { margin-left: auto; }
+#tnYearPick { margin-left: -6px; font-size: 16px; font-variant-numeric: tabular-nums; }
 #tnYear { display: block; font-size: 16px; width: calc(100% - 20px); height: 34px; margin: 0 10px; touch-action: none; }
+.tnListRow { display: flex; align-items: center; gap: 8px; padding: 0 10px 3px; }
+#tnPlace { width: 72px; }
+#tnList { flex: 1; min-width: 0; }
 #tnInfo { padding: 0 10px 2px; }
 #tnKey { display: flex; flex-wrap: wrap; gap: 1px 10px; padding: 2px 10px 0; }
 #tnPanel .mkButtons { padding: 0 8px 4px; }
@@ -113,7 +117,11 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 #fnText { flex: 1; min-width: 0; }
 #fnShow { flex: 1; min-width: 0; max-width: 260px; }
 #fnInfo { margin: 6px 0 2px; font-size: 14px; white-space: pre-wrap; }
-#fnGo, #cpGo { font-weight: 600; }
+#cpGo { font-weight: 600; }
+/* Show, the button the Enter key presses: bold, and a darker gray than the others. */
+#fnPanel #fnGo { font-weight: bold; background: #b4b4b4; border: 1px solid #666; }
+#fnPanel #fnGo:hover:enabled, #fnPanel #fnGo:active:enabled { background: #a2a2a2; }
+#fnPanel #fnGo:disabled { color: #666; border-color: #999; }
 #nlPanel, #cpPanel { bottom: 0; }
 #nlPanel.parked { display: none; }
 .nlChoices, .cpRow { flex: none; padding: 5px 10px 0; }

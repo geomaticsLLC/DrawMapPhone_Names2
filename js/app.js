@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=3';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=3';
-import { geodeticDistance } from './geo.js?v=3';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=4';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=4';
+import { geodeticDistance } from './geo.js?v=4';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -43,7 +43,7 @@ const HELP_TEXT =
   'Compare: two girls\' or two boys\' names in one chart.\n' +
   'More, Rising / Falling: the names that rose or fell the most from the first year to the last, with their babies in the two years.  ' +
   'Change is in babies per 10,000 of that sex.\n' +
-  'More, Top name by state: each state\'s first name, on the map.  Move the slider to change the year; tap a state for its first five names; zoom in to see more names.\n' +
+  'More, Top name by state: each state\'s first name, on the map.  Move the slider to change the year, or choose from the list, which has the top name of each year for a state or All; tap a state for its first five names; zoom in to see more names.\n' +
   'The years are the same everywhere.  A name given to fewer than 5 babies in a state in a year is not in the Social Security file: "fewer than 5" is not 0.\n\n' +
   'Tools ▾:\n' +
   '  ID: then tap a line, or inside a polygon, to see its record.  Close keeps ID on; Cancel stops it.\n' +
@@ -60,7 +60,7 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261222:17';
+const PUBLISHED = '20261223:05';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
@@ -76,7 +76,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=3', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=4', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -2344,7 +2344,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=3');
+    const m = await import('./testhooks.js?v=4');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2441,7 +2441,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=3', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=4', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
@@ -3168,7 +3168,12 @@ function saveNameCsv() {
 
 ui.firstName.onclick = () => openFirstName();
 $('fnGo').onclick = (e) => { e.preventDefault(); findName(true); };
-$('fnText').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); findName(true); } };
+$('fnPanel').addEventListener('keydown', (e) => {            // Enter anywhere in the window is Show (on a button it presses that button).
+  if (e.key !== 'Enter' || e.target.closest('button') || $('fnGo').disabled) return;
+  e.preventDefault();
+  if (e.target.type === 'number') nameYearChanged('fn', e.target.id === 'fnFrom');      // A year just typed counts.
+  findName(true);
+});
 $('nbList').onclick = () => { if (nameListParked()) unparkNameList(); };
 $('nbEnd').onclick = closeToolWin;
 $('fnGirls').onchange = $('fnBoys').onchange = () => findName(false);
@@ -3565,6 +3570,17 @@ new ResizeObserver(() => drawNameChart(compareView)).observe($('cpCanvas'));
 const TOP_BOX_NAMES = 5;
 
 function topPlace(state) { return (topYear - nameIdx.firstYear) * nameIdx.states.length + state; }
+/** The list of the years with their top names, newest first, for the state and the sex chosen; the year shown stays.  Choosing a line shows that year. */
+let topListSeq = 0;
+async function fillTopList() {
+  const seq = ++topListSeq, list = $('tnList');
+  const { names } = await namesRequest('yearTops', { state: $('tnPlace').selectedIndex - 1, sex: $('tnGirls').checked ? NAME_GIRLS : NAME_BOYS });
+  if (seq !== topListSeq) return;
+  list.replaceChildren(...names.map((n, i) => new Option(`${nameIdx.firstYear + i}  ${n || '(no names)'}`, nameIdx.firstYear + i)).reverse());
+  list.value = $('tnYear').value;
+  list.disabled = false;
+}
+
 function topSexWord() { return topSex === NAME_GIRLS ? "girls'" : "boys'"; }
 
 /** The names of the file were read, or the sex or the year changed: color the map. */
@@ -3596,7 +3612,8 @@ async function showTopNames() {
   nameLegend = [{ label: `Top ${topSexWord()} name, ${year}`, fill: null }, { label: 'Number of states', fill: null },
     ...rows.filter((r) => !others.includes(r)).map((r) => ({ label: `${r.name} (${r.states})`, fill: TOP_FILLS[r.color] }))];
   if (others.length) nameLegend.push({ label: `Other names (${others.reduce((n, r) => n + r.states, 0)})`, fill: TOP_FILLS[TOP_FILLS.length - 1] });
-  $('tnYearText').textContent = year;
+  $('tnYearPick').value = year;
+  $('tnList').value = year;
   $('tnInfo').textContent = !rows.length ? `No names in ${year}.`
     : `${rows[0].name} is first in ${rows[0].states} of ${rows.reduce((n, r) => n + r.states, 0)} states.  ${rows.length === 1 ? 'No other name is first.' : `${rows.length} names are first somewhere.`}`;
   $('tnKey').replaceChildren(...nameLegend.filter((l) => l.fill).map((l) => {      // The legend is folded on a phone.
@@ -3722,13 +3739,19 @@ async function topTipText(state) {
 }
 
 /** The names were read: give the slider the file's years, and start with the last year of the other windows. */
-function startTopNames() {
-  const n = $('tnYear');
+async function startTopNames() {
+  const n = $('tnYear'), place = $('tnPlace'), f = await stateFeatureAt(centerLon, centerLat);
+  if ($('tnPanel').hidden) return;                           // Closed meanwhile.
+  place.replaceChildren(...['All', ...nameIdx.states].map((t) => new Option(t, t)));
+  place.selectedIndex = f >= 0 ? nameStateOf[f] + 1 : 0;     // The state at the center of the map, as in the other lists.
+  place.disabled = false;
   n.min = nameIdx.firstYear;
   n.max = nameIdx.lastYear;
   n.value = topYear || currentNameYears()[1];
   n.disabled = false;
-  return showTopNames();
+  $('tnYearPick').replaceChildren(...Array.from({ length: nameIdx.lastYear - nameIdx.firstYear + 1 }, (_, i) => new Option(nameIdx.lastYear - i, nameIdx.lastYear - i)));      // The newest first.
+  $('tnYearPick').disabled = false;
+  await Promise.all([showTopNames(), fillTopList()]);
 }
 
 async function toggleTopNames() {
@@ -3738,8 +3761,7 @@ async function toggleTopNames() {
   if (smallScreen()) { closeCompare(); closeNameList(); }    // They cover the map.
   const panel = $('tnPanel');
   $(nameSex === NAME_GIRLS ? 'tnGirls' : 'tnBoys').checked = true;
-  $('tnYear').disabled = true;
-  $('tnYearText').textContent = '';
+  $('tnYear').disabled = $('tnYearPick').disabled = $('tnPlace').disabled = $('tnList').disabled = true;
   $('tnInfo').textContent = 'Reading the names file...';
   $('tnKey').replaceChildren();
   panel.hidden = false;
@@ -3755,7 +3777,10 @@ async function toggleTopNames() {
 
 ui.top.onclick = () => { closeMoreMenu(); toggleTopNames(); };
 $('tnYear').oninput = showTopNames;
-$('tnGirls').onchange = $('tnBoys').onchange = () => { if (!$('tnYear').disabled) showTopNames(); };
+$('tnYearPick').onchange = () => { $('tnYear').value = $('tnYearPick').value; showTopNames(); };
+$('tnPlace').onchange = fillTopList;
+$('tnList').onchange = () => { $('tnYear').value = $('tnList').value; showTopNames(); };
+$('tnGirls').onchange = $('tnBoys').onchange = () => { if (!$('tnYear').disabled) { showTopNames(); fillTopList(); } };
 $('tnCancel').onclick = closeToolWin;
 
 // ---- For the test page (testhooks.js) ----
