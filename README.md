@@ -11,6 +11,7 @@ It has the same tools, laid out for fingers and a small screen.
   for its first five names, and zoom in to see more of the names. It also has **Birth year**, when the people with a name
   were born and about how old they are, and **Starts / Ends with**, the names that start or end with the letters you type.
   Its **Show** puts all of them on the map, added together; `Mar*` or `*lyn` can be typed in Name, Compare and Birth year too.
+  **New / Vanished** lists the names that are in the file for the first, or the last, time in the years chosen.
 - The trend chart is kept low so the map stays large: its hint and **Clear**, **Save CSV…** and **Cancel** are on one
   line under it. The hint **Gap: under 5** means a year with fewer than 5 babies, which is not in the names file.
 - The buttons are 32 pixels high or a little more; the rows of the name lists are higher (40), for a finger.
