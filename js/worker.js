@@ -8,8 +8,9 @@
 // Coordinates follow the desktop DrawMap: X = Lon, Y = Lat; Shape files in UTM are converted
 // with the zone from the .PRJ file (zone 19 if none); a pair is UTM when Y > 90 and |X| > 180.
 
-import { numberOf, normalizeValue, applyFormat } from './config.js?v=7';
-import { utmZoneFromPrj, utmToLatLon, latLonToUtm, isUtm, isWebMercatorPrj, webMercatorToLatLon, latLonToWebMercator, transverseMercatorFromPrj, tmToLatLon, latLonToTm } from './geo.js?v=7';
+import { numberOf, normalizeValue, applyFormat } from './config.js?v=8';
+import { utmZoneFromPrj, utmToLatLon, latLonToUtm, isUtm, isWebMercatorPrj, webMercatorToLatLon, latLonToWebMercator, transverseMercatorFromPrj, tmToLatLon, latLonToTm } from './geo.js?v=8';
+import { keptFetch, headBytes } from './keep.js?v=8';
 
 const WHOLE_WORLD = { minX: -180, minY: -90, maxX: 180, maxY: 90 };
 const CHUNK = 8 * 1024 * 1024;          // Bytes read from a Shape file at a time.
@@ -49,10 +50,13 @@ function openSource(desc) {
   if (desc.kind === 'file') {
     return { size: desc.file.size, read: (s, e) => desc.file.slice(s, e).arrayBuffer() };
   }
+  const head = headBytes(desc);
   return {
     size: desc.size,
     read: async (s, e) => {
       if (e <= s) return new ArrayBuffer(0);
+      if (head && e <= head.length) return head.slice(s, e).buffer;
+      if (desc.hash && s === 0 && e === desc.size) return (await keptFetch(desc)).arrayBuffer();     // A small file, read whole.
       const whole = wholeFiles.get(desc.url);
       if (whole) return (await whole).slice(s, e);
       // no-cache: the browser may keep a copy but checks it is current (files can be replaced).
@@ -368,7 +372,7 @@ async function readPacked(desc, shpSize, box, progress) {
   if (typeof DecompressionStream !== 'function') return null;
   let b;
   try {
-    const body = desc.kind === 'file' ? desc.file.stream() : (await fetchOk(desc.url)).body;
+    const body = desc.kind === 'file' ? desc.file.stream() : (await keptFetch(desc)).body;
     let got = 0, reported = 0;
     const counted = new TransformStream({
       transform(chunk, ctrl) {
@@ -446,12 +450,6 @@ async function readPacked(desc, shpSize, box, progress) {
   partStart.push(to / 2);               // End of the last part.
   featPart.push(partStart.n - 1);       // End of the last feature.
   return { recordsRead: records, coords: all.slice(0, to), partStart: partStart.done(), featPart: featPart.done(), featRec: featRec.done(), featBox: featBox.done() };
-}
-
-async function fetchOk(url) {
-  const r = await fetch(url, { cache: 'no-cache' });     // The browser's own copy is used when it is still current.
-  if (!r.ok) throw new Error(`${url} (${r.status})`);
-  return r;
 }
 
 /**

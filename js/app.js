@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=7';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=7';
-import { geodeticDistance } from './geo.js?v=7';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=8';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=8';
+import { geodeticDistance } from './geo.js?v=8';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -63,7 +63,7 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261223:06.2';
+const PUBLISHED = '20261223:07';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
@@ -79,7 +79,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=7', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=8', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -236,7 +236,7 @@ async function openFolder(folder) {
     if (!lc.namesFile) continue;
     const s = await findShapeFile(folder, lc.namesFile, cache);
     if (!s) c.errors.push(`${lc.name}_NAMES_FILE was not found: ${lc.namesFile} (looked for ${lc.namesFile.split(/[\\/]/).pop()} in the folder "${folder.name}" and its subfolders).`);
-    else lc.namesDesc = s.shp;
+    else lc.namesDesc = { ...s.shp, pack: s.namesz };        // pack: its compact copy, read instead when it is there.
   }
   if (c.errors.length > 0) {
     setStatus('Configuration problems - see message.');
@@ -295,21 +295,26 @@ async function loadLayers(c) {
   loadLabels();
 }
 
-/** Ask for the layers not read yet that the map now shows (checked, and zoomed in far enough): on a phone they are not
- *  downloaded before (the US small streams are 16 MB). */
+/** Ask for the next layer not read yet that the map now shows (checked, and zoomed in far enough): the smallest first and one at a time, so
+ *  the map keeps answering, and none while the names file is being read: someone is waiting for that. */
 function askLaterLayers() {
-  data.layers.forEach((l, k) => {
-    if (!l.pending || l.asked || !isLayerDrawn(k)) return;
-    l.asked = true;
-    worker.postMessage({ type: 'readLater', layerIndex: k });
-    showLoadStatus();
-  });
+  if (nameReading || data.layers.some((l) => l.pending && l.asked)) return;
+  const size = (k) => { const f = cfg.layers[k].files.shpz || cfg.layers[k].files.shp; return f.file ? f.file.size : f.size; };
+  const next = data.layers.map((_, k) => k).filter((k) => data.layers[k].pending && isLayerDrawn(k)).sort((a, b) => size(a) - size(b))[0];
+  if (next === undefined) return;
+  data.layers[next].asked = true;
+  worker.postMessage({ type: 'readLater', layerIndex: next });
+  const other = ui.status.textContent, shown = other === loadStatus;
+  showLoadStatus();
+  if (!shown && !(cfg.layers[next].maxScale > 0)) setStatus(other);     // Do not replace another message (but say so when zooming in reads a layer).
 }
 
-/** A layer drawn only when zoomed in (LAYERn_MAX_SCALE) is not read with the others, so the map comes up sooner. */
+/** Layers read after the map is on the screen, so it comes up sooner: those drawn only when zoomed in (LAYERn_MAX_SCALE) and, when there is a
+ *  names file, all but the states it shades: the names buttons need no more. */
 function isLaterLayer(c, k) {
-  const lc = c.layers[k];
-  return !c.useWholeFiles && lc.maxScale > 0 && !lc.labelFields.length && !lc.namesFile;
+  const lc = c.layers[k], states = c.layers.find((x) => x.namesFile && x.namesDesc);
+  if (c.useWholeFiles || lc.labelFields.length || lc.namesFile) return false;
+  return lc.maxScale > 0 || (!!states && lc.shapePath.toLowerCase() !== states.shapePath.toLowerCase());
 }
 
 /** The layers' counts in the status bar. */
@@ -338,6 +343,7 @@ function laterLayerLoaded(m) {
   const other = ui.status.textContent;
   showLoadStatus();
   if (!shown) setStatus(other);
+  askLaterLayers();                     // The next one.
 }
 
 function resetMap() {
@@ -2347,7 +2353,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=7');
+    const m = await import('./testhooks.js?v=8');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2444,7 +2450,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=7', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=8', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
@@ -2519,6 +2525,7 @@ async function readNames() {
       } finally {
         ui.progress.hidden = true;
         nameReading = null;
+        if (data) askLaterLayers();     // Those that waited.
       }
     })();
   }
