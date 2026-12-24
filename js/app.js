@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=11';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=11';
-import { geodeticDistance } from './geo.js?v=11';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=12';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=12';
+import { geodeticDistance } from './geo.js?v=12';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -28,7 +28,7 @@ const HELP_TEXT =
   'Move the map: drag it with one finger.\n' +
   'Zoom: spread two fingers to zoom in, pinch them to zoom out; double-tap to zoom in; or use + and −.\n' +
   'ID: tap it, then tap a line, or inside a polygon, to see its record.  Close keeps ID on; Cancel, or ID again, stops it.\n' +
-  'Full: shows the whole map again.  ◀ and ▶: the last map view, and forward again.\n' +
+  'Full: shows the whole map again.  ◀ Prev and Next ▶: go back to the last map view, and forward again.\n' +
   '\n' +
   'Names ▾ has the first names tools:\n' +
   'Name: type a first name (spellings joined with + are added together), choose Girls or Boys, the years and what to shade by, and tap Show.  ' +
@@ -60,7 +60,7 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261224:05.2';
+const PUBLISHED = '20261224:06';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
@@ -76,7 +76,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=11', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=12', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -2268,7 +2268,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=11');
+    const m = await import('./testhooks.js?v=12');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2365,7 +2365,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=11', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=12', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }

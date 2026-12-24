@@ -198,7 +198,7 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
 #versionNotice { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #fff8c4; border: 1px solid #b59a00; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.25); max-width: calc(100vw - 20px); box-sizing: border-box; }
 #versionNotice button { flex: none; min-height: 38px; }
 
-@media (max-width: 480px) { .wideOnly { display: none; } }
+@media (max-width: 400px) { .wideOnly { display: none; } }      /* Narrow phones: only the arrows on Prev and Next, as in DrawMapPhone2. */
 @media (max-width: 350px) {
   #toolbar .btnRow > button, #toolbar .menuWrap > button { font-size: 13px; padding-left: 2px; padding-right: 2px; min-width: 28px; }
   #toolbar #btnFull { min-width: max-content; }

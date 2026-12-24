@@ -3,7 +3,7 @@
 DrawMapWeb_Names2 for phones and tablets: how popular a first name is, state by state, on a map of the US.
 It has the same tools, laid out for fingers and a small screen.
 
-- One row of buttons: **Names ▾**, **Full**, **+**, **−**, **◀**, **▶**, **ID** and **Tools ▾**. A menu's button is blue while one of its tools is on.
+- One row of buttons: **Names ▾**, **Full**, **+**, **−**, **◀ Prev**, **Next ▶**, **ID** and **Tools ▾** (on narrow phones Prev and Next show only their arrows). A menu's button is blue while one of its tools is on.
 - **Names ▾** has **Name**, **Least popular**, **Most popular** and **Compare names**. After **Show**, or a tap on a
   name in a list, the map comes back with the name's figures and shades under it, then the trend chart.
   **◀ List** goes back to the list, and **End** takes the name off the map.
