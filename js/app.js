@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=10';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=10';
-import { geodeticDistance } from './geo.js?v=10';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=11';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=11';
+import { geodeticDistance } from './geo.js?v=11';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -21,16 +21,14 @@ const OVERSCAN = 0.5;
 const SCALEBAR_MAX_MM = 40;
 const NORTH_ARROW_MM = 13;
 const FEET_PER_MILE = 5280;
-const ZOOM_PROMPT_1 = 'Window: drag a box over the area to show (tap Window again to stop)';
-const ZOOM_PROMPT_2 = 'Window: lift your finger at the opposite corner';
 const ID_PROMPT = 'Tap near a symbol, or inside a polygon, to see its record (tap ID again to stop)';
 const DOUBLE_TAP_MS = 350;          // Two taps this close in time (and DOUBLE_TAP_MM in place) zoom in.
 const DOUBLE_TAP_MM = 8;
 const HELP_TEXT =
   'Move the map: drag it with one finger.\n' +
   'Zoom: spread two fingers to zoom in, pinch them to zoom out; double-tap to zoom in; or use + and −.\n' +
+  'ID: tap it, then tap a line, or inside a polygon, to see its record.  Close keeps ID on; Cancel, or ID again, stops it.\n' +
   'Full: shows the whole map again.  ◀ and ▶: the last map view, and forward again.\n' +
-  'Window: drag a box over the area to zoom to it.\n' +
   '\n' +
   'Names ▾ has the first names tools:\n' +
   'Name: type a first name (spellings joined with + are added together), choose Girls or Boys, the years and what to shade by, and tap Show.  ' +
@@ -49,7 +47,6 @@ const HELP_TEXT =
   'Top name by state: each state\'s first name, on the map.  Move the slider to change the year, or choose from the list, which has the top name of each year for a state or All; tap a state for its first five names; zoom in to see more names.\n' +
   'The years are the same everywhere.  A name given to fewer than 5 babies in a state in a year is not in the Social Security file: "fewer than 5" is not 0.\n\n' +
   'Tools ▾:\n' +
-  '  ID: then tap a line, or inside a polygon, to see its record.  Close keeps ID on; Cancel stops it.\n' +
   '  MapTips: with no tool on, tap a road, a river, a lake or a county for a small box with its name or figures.  MapTips lists the layers that have them: tap one to turn it off or on.  ' +
   'The speech bubble in the legend does the same.\n' +
   '  Bookmarks: New… saves this map view under a name; Mark Here saves it under the next number, marked on the map; tap a name to go back to it.\n' +
@@ -63,11 +60,11 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261224:05.1';
+const PUBLISHED = '20261224:05.2';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
-  full: $('btnFull'), zoomIn: $('btnZoomIn'), zoomOut: $('btnZoomOut'), zoomWindow: $('btnZoomWindow'),
+  full: $('btnFull'), zoomIn: $('btnZoomIn'), zoomOut: $('btnZoomOut'),
   prev: $('btnPrev'), next: $('btnNext'),
   id: $('btnId'), zoomLabel: $('zoomLabel'),
   bookmarks: $('btnBookmarks'),
@@ -79,7 +76,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=10', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=11', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -137,7 +134,6 @@ let shapesVersion = 0;                                    // Raised when a layer
 let labelsVersion = 0;                                    // Raised when a layer's label texts arrive.
 let nameVersion = 0;                                      // Raised when First Name shades the states again (or stops).
 let loadStatus = '';                                      // Status bar text after loading.
-let zoomWindowMode = false, zoomCornerSet = false, zoomCorner = null, zoomMouse = { x: 0, y: 0 };
 let bookmarkKey = '';                 // localStorage key of the open data folder's bookmarks (see Bookmarks).
 // Layers on and off: a check box in front of each legend row.  A click on the row turns its layer
 // off (not drawn, not found by ID) or on again.  The choice is kept in this browser, like the
@@ -350,7 +346,6 @@ function resetMap() {
   closeToolsMenu();
   closeToolWin();
   setIdMode(false);
-  setZoomWindowMode(false);
   setRotateMode(false);
   rotation = 0;
   data = null;
@@ -428,7 +423,7 @@ function setZoom(z) {
   const loaded = !!data;
   ui.zoomIn.disabled = !(loaded && zoomFactor < MAX_ZOOM);
   ui.zoomOut.disabled = !(loaded && zoomFactor > MIN_ZOOM);
-  for (const b of [ui.full, ui.zoomWindow, ui.id, ui.bookmarks, $('btnOrder')]) b.disabled = !loaded;
+  for (const b of [ui.full, ui.id, ui.bookmarks, $('btnOrder')]) b.disabled = !loaded;
   for (const b of [ui.firstName, ui.least, ui.most, ui.moves, ui.top, ui.names, ui.compare, ui.birth, ui.part, ui.news]) b.disabled = !loaded || nameLayer < 0;   // They need LAYERn_NAMES_FILE.
   recordView();
   updateHistoryButtons();
@@ -588,7 +583,6 @@ function paint() {
   if (highlight) drawHighlight();
   drawMarks();                // Bookmarks > Mark Here.
   drawNameStates();           // First Name: the states in the trend chart.
-  drawZoomWindow();
   ctx.restore();
   drawTopLabels();            // Top name by state: each state's name, upright.
   if (!dragging) scheduleSaveLastView();
@@ -710,20 +704,6 @@ function drawHighlight() {
     ctx.ellipse(s.x, s.y, ring, ring, 0, 0, 2 * Math.PI);
     ctx.stroke();
   }
-}
-
-function drawZoomWindow() {
-  if (!zoomWindowMode || !zoomCornerSet) return;
-  const a = toScreen(zoomCorner.lon, zoomCorner.lat);
-  const x = Math.min(a.x, zoomMouse.x), y = Math.min(a.y, zoomMouse.y);
-  const w = Math.abs(a.x - zoomMouse.x), h = Math.abs(a.y - zoomMouse.y);
-  ctx.fillStyle = 'rgba(65,105,225,0.16)';
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgb(65,105,225)';
-  ctx.lineWidth = dpr;
-  ctx.setLineDash([3 * dpr, 1 * dpr]);
-  ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
-  ctx.setLineDash([]);
 }
 
 function uiFont(scale = 1, bold = false) {
@@ -1039,9 +1019,9 @@ function drawLegend(R) {
 }
 
 // ======================================================================================
-// Modes: ID and Window exclude each other.  With neither (nor Rotate) on, one finger moves the map; two fingers always zoom.
+// ID mode.  One finger moves the map, also in ID (Rotate: it turns the map); two fingers always zoom.
 function setCursor() {
-  canvas.classList.toggle('cross', idMode || zoomWindowMode);
+  canvas.classList.toggle('cross', idMode);
   canvas.classList.toggle('grab', rotateMode);
 }
 
@@ -1052,47 +1032,12 @@ function showPrompt(text) {
 }
 
 function setIdMode(on) {
-  if (on && zoomWindowMode) setZoomWindowMode(false);
   idMode = on;
   if (!on) closeRecord();
   ui.id.setAttribute('aria-pressed', String(on));
   setCursor();
   showPrompt(on ? ID_PROMPT : '');
   ui.coords.textContent = '';
-}
-
-function setZoomWindowMode(on) {
-  if (on && idMode) setIdMode(false);
-  zoomWindowMode = on;
-  zoomCornerSet = false;
-  ui.zoomWindow.setAttribute('aria-pressed', String(on));
-  setCursor();
-  showPrompt(on ? ZOOM_PROMPT_1 : '');
-  invalidate();
-}
-
-function zoomWindowClick(button, p, minPx = 3 * dpr) {
-  if (mapScale <= 0) return;
-  if (button === 0) {
-    zoomCorner = screenToLatLon(p);
-    zoomCornerSet = true;
-    zoomMouse = p;
-    showPrompt(ZOOM_PROMPT_2);
-    invalidate();
-  } else if (button === 2 && zoomCornerSet) {
-    const a = toScreen(zoomCorner.lon, zoomCorner.lat);
-    const rectW = Math.abs(p.x - a.x), rectH = Math.abs(p.y - a.y);
-    if (rectW < minPx || rectH < minPx) return;        // Too small: wait for another try.
-    const b = screenToLatLon(p);
-    const m = marginPx();
-    const ratio = Math.min(Math.max(1, W - 2 * m) / rectW, Math.max(1, H - 2 * m) / rectH);
-    centerLon = (zoomCorner.lon + b.lon) / 2;
-    centerLat = (zoomCorner.lat + b.lat) / 2;
-    // Stay in Zoom Window mode, ready for the next window.
-    zoomCornerSet = false;
-    showPrompt(ZOOM_PROMPT_1);
-    setZoom(zoomFactor * ratio);
-  }
 }
 
 // ---- ID ----
@@ -1297,7 +1242,7 @@ function eventPos(e) {
 }
 
 // One finger (or the left mouse button) drags the map; two fingers pinch to zoom; a double-tap
-// zooms in on the tapped place.  In Zoom to a box mode a drag draws the box instead.
+// zooms in on the tapped place.
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const mmPx = (mm) => mm * 96 * dpr / 25.4;
@@ -1320,7 +1265,6 @@ function zoomAbout(p, z) {
 function startPinch() {
   if (dragging) endDrag();
   if (rotating) endRotateDrag();
-  if (zoomWindowMode && zoomCornerSet) { zoomCornerSet = false; showPrompt(ZOOM_PROMPT_1); }
   const [a, b] = [...touches.values()].map(toFrame);
   computeTransform(W, H);
   pinch = { d0: Math.max(1, dist(a, b)), z0: zoomFactor, ll0: screenToLatLon(mid(a, b)) };
@@ -1364,7 +1308,6 @@ canvas.addEventListener('pointerdown', (e) => {
     canvas.classList.add('move');
     return;
   }
-  if (zoomWindowMode) { zoomWindowClick(0, p); return; }
   dragging = true;                                    // Also in ID: a tap identifies, a drag moves the map.
   dragMoved = false;
   dragSlop = e.pointerType === 'mouse' ? 3 * dpr : mmPx(2);
@@ -1400,10 +1343,6 @@ canvas.addEventListener('pointermove', (e) => {
       dragOffset = { x: Math.round(dx), y: Math.round(dy) };
       invalidate();
     }
-  }
-  if (zoomWindowMode && zoomCornerSet) {
-    zoomMouse = p;
-    invalidate();
   }
   if (e.pointerType === 'mouse') {
     const ll = screenToLatLon({ x: p.x - dragOffset.x, y: p.y - dragOffset.y });
@@ -1451,10 +1390,6 @@ canvas.addEventListener('pointerup', (e) => {
     legendClick = -1;
     if (legendDragEnd()) return;          // Dragged: the layer moved.
     if (legendRowAt(sp) === row) toggleLayer(row);
-    return;
-  }
-  if (zoomWindowMode) {                   // Letting go after dragging a box (a tap only sets the first corner).
-    if (zoomCornerSet) zoomWindowClick(2, p, mmPx(3));
     return;
   }
   if (e.button !== 0) return;
@@ -1523,7 +1458,6 @@ document.addEventListener('keydown', (e) => {
   else if (rotateMode) setRotateMode(false);
   else if (toolWin || nameListOpen() || compareOpen() || birthOpen()) { closeToolWin(); closeNameList(); closeCompare(); closeBirth(); }   // First Name, Bookmarks; Least or Most popular; Compare names.
   else if (idMode) setIdMode(false);
-  else if (zoomWindowMode) setZoomWindowMode(false);
   else return;
   e.preventDefault();
 });
@@ -1532,18 +1466,17 @@ document.addEventListener('keydown', (e) => {
 ui.full.onclick = showFullExtent;
 ui.zoomIn.onclick = () => setZoom(zoomFactor * 2);
 ui.zoomOut.onclick = () => setZoom(zoomFactor / 2);
-ui.zoomWindow.onclick = () => { if (data) setZoomWindowMode(!zoomWindowMode); };
 ui.prev.onclick = () => stepView(-1);
 ui.next.onclick = () => stepView(1);
 $('btnOrder').onclick = () => { closeToolsMenu(); if (data) resetLayerOrder(); };
 $('btnHelp').onclick = () => { closeToolsMenu(); showMessage('How to use DrawMap Phone Names2', HELP_TEXT + `\n\nVersion ${PUBLISHED}`); };
-ui.id.onclick = () => { closeToolsMenu(); if (data && !idBusy) setIdMode(!idMode); };
-// Choosing a tool (Window, or a tool in the Tools list) ends the other tools; its own click
+ui.id.onclick = () => { if (data && !idBusy) setIdMode(!idMode); };
+// Choosing a tool (ID, or a tool in the Tools list) ends the other tools; its own click
 // (handled first) turned it on or off.  Zoom, pan and <Prev Next> do not.
 $('toolbar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b === ui.tools) return;
-  const isTool = b === ui.zoomWindow || b === ui.id || b === ui.bookmarks;
+  const isTool = b === ui.id || b === ui.bookmarks;
   if (isTool) {
     endOtherTools(b);
     if (smallScreen()) { closeCompare(); closeBirth(); closeNameList(); }   // They cover the map.
@@ -2212,7 +2145,7 @@ function zoomToBookmark(bm) {
   setStatus(`Bookmark "${bm.name}"`);
 }
 
-// ---- Tools: the drop-down list of ID, MapTips, Bookmarks, the layer order and the help ----
+// ---- Tools: the drop-down list of MapTips, Bookmarks, the layer order and the help ----
 function closeToolsMenu() {
   ui.toolsMenu.hidden = true;
   for (const w of ui.toolsMenu.querySelectorAll('.subWrap.open')) w.classList.remove('open');
@@ -2236,7 +2169,7 @@ $('bmPanelClose').onclick = closeToolWin;
 
 // ======================================================================================
 // Tools stay on until Esc, their Cancel button, choosing them again, or choosing another tool.
-// Map tools (Window, ID) stay on after each use.  Window tools (Name, Bookmarks) stay open
+// The map tool (ID) stays on after each use.  Window tools (Name, Bookmarks) stay open
 // beside the map after each pick, ready for the next one.  Only one tool is on at a time.  Zoom, pan,
 // <Prev and Next> leave the tool on, and so do the Least and Most popular lists.
 let toolWin = null;                     // The open window tool: {el, button, close}, or null.
@@ -2261,7 +2194,6 @@ function closeToolWin() {
 /** End every tool except keep's (the toolbar button or Tools item just chosen; its own click turned it on or off). */
 function endOtherTools(keep) {
   if (idMode && keep !== ui.id) setIdMode(false);
-  if (zoomWindowMode && keep !== ui.zoomWindow) setZoomWindowMode(false);
   if (toolWin && toolWin.button !== keep) closeToolWin();
   if (rotateMode && keep !== ui.rotate) setRotateMode(false);
 }
@@ -2336,7 +2268,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=10');
+    const m = await import('./testhooks.js?v=11');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2433,7 +2365,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=10', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=11', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }

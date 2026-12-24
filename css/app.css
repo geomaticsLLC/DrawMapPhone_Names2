@@ -201,7 +201,7 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
 @media (max-width: 480px) { .wideOnly { display: none; } }
 @media (max-width: 350px) {
   #toolbar .btnRow > button, #toolbar .menuWrap > button { font-size: 13px; padding-left: 2px; padding-right: 2px; min-width: 28px; }
-  #toolbar #btnFull, #toolbar #btnZoomWindow { min-width: max-content; }
+  #toolbar #btnFull { min-width: max-content; }
 }
 
 /* On a phone a list, or Compare names, takes the room of the chart too. */

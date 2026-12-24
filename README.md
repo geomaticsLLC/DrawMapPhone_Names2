@@ -3,7 +3,7 @@
 DrawMapWeb_Names2 for phones and tablets: how popular a first name is, state by state, on a map of the US.
 It has the same tools, laid out for fingers and a small screen.
 
-- One row of buttons: **Names ▾**, **Full**, **+**, **−**, **◀**, **▶**, **Window** and **Tools ▾**. A menu's button is blue while one of its tools is on.
+- One row of buttons: **Names ▾**, **Full**, **+**, **−**, **◀**, **▶**, **ID** and **Tools ▾**. A menu's button is blue while one of its tools is on.
 - **Names ▾** has **Name**, **Least popular**, **Most popular** and **Compare names**. After **Show**, or a tap on a
   name in a list, the map comes back with the name's figures and shades under it, then the trend chart.
   **◀ List** goes back to the list, and **End** takes the name off the map.
@@ -16,9 +16,10 @@ It has the same tools, laid out for fingers and a small screen.
 - The trend chart is kept low so the map stays large: its hint and **Clear**, **Save CSV…** and **Cancel** are on one
   line under it. The hint **Gap: under 5** means a year with fewer than 5 babies, which is not in the names file.
 - The buttons are 32 pixels high, and the rows of the menus 38; the rows of the name lists are higher (40), for a finger.
-- Drag with one finger to move the map; spread or pinch two fingers, or double-tap, to zoom. **Window** zooms to a box you draw.
+- Drag with one finger to move the map; spread or pinch two fingers, or double-tap, to zoom.
 - A tap on a state shows its MapTip and, when a name is on the map, puts the state in the chart or takes it off.
-- **Tools ▾** has ID, MapTips, Bookmarks…, Layers in first order and the help.
+- **ID** shows the record of the line or polygon you tap; it stays on until you tap **ID** again.
+- **Tools ▾** has MapTips, Bookmarks…, Layers in first order and the help.
 - The legend starts folded on a phone: tap LEGEND to open it.
 - The scale box shows feet to one inch of screen, or miles above 5,280 ft, for example `1" = 2.5 mi`.
 - **Go to** in a list finds the first name that starts with the letters typed.
