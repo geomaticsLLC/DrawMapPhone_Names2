@@ -30,7 +30,8 @@ async function keep(key, desc, response) {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
     if (!hash.startsWith(desc.hash)) return;
     const store = await caches.open(STORE);
-    for (const old of await store.keys()) if (old.url.startsWith(`${desc.url}?`) && old.url !== key) await store.delete(old);
+    // Older copies of this file go, and those kept under the address used before DrawMapWeb2_Names got its name (2026-12-24).
+    for (const old of await store.keys()) if ((old.url.startsWith(`${desc.url}?`) && old.url !== key) || old.url.includes("/DrawMapWeb_Names2/")) await store.delete(old);
     await store.put(key, new Response(bytes));
   } catch { /* No room, or no storage. */ }
 }

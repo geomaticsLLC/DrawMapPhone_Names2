@@ -84,7 +84,7 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin
 .tnListRow { display: flex; align-items: center; gap: 8px; padding: 0 10px 3px; }
 #tnPlace { width: 72px; }
 #tnList { flex: 1; min-width: 0; }
-/* The state and year lists: rows close together, as in DrawMapWeb_Names2.  Chrome and Edge 135 and later let the page draw the
+/* The state and year lists: rows close together, as in DrawMapWeb2_Names.  Chrome and Edge 135 and later let the page draw the
    list (base-select); others keep their own.  The rows are a little taller where a finger is the pointer. */
 @supports (appearance: base-select) {
   select.tight, select.tight::picker(select) { appearance: base-select; }

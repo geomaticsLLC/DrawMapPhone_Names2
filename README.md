@@ -1,6 +1,6 @@
 # DrawMapPhone2_Names
 
-DrawMapWeb_Names2 for phones and tablets: how popular a first name is, state by state, on a map of the US.
+DrawMapWeb2_Names for phones and tablets: how popular a first name is, state by state, on a map of the US.
 It has the same tools, laid out for fingers and a small screen.
 
 - One row of buttons: **Names ▾**, **Full**, **+**, **−**, **◀ Prev**, **Next ▶**, **ID** and **Tools ▾** (on narrow phones Prev and Next show only their arrows). A menu's button is blue while one of its tools is on.
@@ -24,7 +24,7 @@ It has the same tools, laid out for fingers and a small screen.
 - The scale box shows feet to one inch of screen, or miles above 5,280 ft, for example `1" = 2.5 mi`.
 - **Go to** in a list finds the first name that starts with the letters typed.
 
-The settings and how the names are counted are described in the README of DrawMapWeb_Names2.
+The settings and how the names are counted are described in the README of DrawMapWeb2_Names.
 
 ## What differs from the web version
 
@@ -36,10 +36,10 @@ The settings and how the names are counted are described in the README of DrawMa
 
 ## Data
 
-This site has no map data of its own. `data/us/files.json` lists the files of DrawMapWeb_Names2
-(`/DrawMapWeb_Names2/data/us/`), so both sites must be on the same address, and DrawMapWeb_Names2 must stay
+This site has no map data of its own. `data/us/files.json` lists the files of DrawMapWeb2_Names
+(`/DrawMapWeb2_Names/data/us/`), so both sites must be on the same address, and DrawMapWeb2_Names must stay
 published. After its data or its `DrawMap_Names2.txt` changes, run `tools/make-manifest.ps1` here and publish.
-After a new names file, first run `tools/make-names-packed.ps1` in DrawMapWeb_Names2: it writes the compact copy
+After a new names file, first run `tools/make-names-packed.ps1` in DrawMapWeb2_Names: it writes the compact copy
 (`COMBINED-Sorted.txt.gz.namesz`, 9 MB) that this app reads instead of the 28 MB file. It holds the same figures. If it
 is missing, or was made from another names file, the app reads the names file itself.
 
@@ -62,4 +62,4 @@ visit; they are then downloaded again. Clearing the browser's data for the site 
 ## Publishing a new version
 
 Run `tools/set-version.ps1` with the next number, then commit and push. `tools/devserver.ps1` serves the
-page on this computer, with the data of the DrawMapWeb_Names2 folder beside this one.
+page on this computer, with the data of the DrawMapWeb2_Names folder beside this one.

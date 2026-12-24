@@ -3,14 +3,14 @@
         "name":  "cb_2025_us_county_500k.colors",
         "kind":  "file",
         "size":  17297,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.colors",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_county_500k.colors",
         "hash":  "51ae26186804cfc5"
     },
     {
         "name":  "cb_2025_us_county_500k.dbf",
         "kind":  "file",
         "size":  715097,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.dbf",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_county_500k.dbf",
         "hash":  "cfaeabe36dc42ea9",
         "head":  "A34MFaMMAAChAN0AAAAAAAAAAAAAAAAAAAAAAAAAAABDT1VOVFkAAAAAAEMBAAAAZAAAAAAAAAAAAAAAAAAAAFNUQVRFAAAAAAAAQ2UAAABkAAAAAAAAAAAAAAAAAAAAUE9QMjAyNQAAAABOAAAAAAoAAAAAAAAAAAAAAAAAAABERU5TSVRZAAAAAE4AAAAACgEAAAAAAAAAAAAAAAAAAA0="
     },
@@ -18,7 +18,7 @@
         "name":  "cb_2025_us_county_500k.prj",
         "kind":  "file",
         "size":  165,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.prj",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_county_500k.prj",
         "hash":  "0b9041e921d9ebb4",
         "head":  "R0VPR0NTWyJHQ1NfTm9ydGhfQW1lcmljYW5fMTk4MyIsREFUVU1bIkRfTm9ydGhfQW1lcmljYW5fMTk4MyIsU1BIRVJPSURbIkdSU18xOTgwIiw2Mzc4MTM3LDI5OC4yNTcyMjIxMDFdXSxQUklNRU1bIkdyZWVud2ljaCIsMF0sVU5JVFsiRGVncmVlIiwwLjAxNzQ1MzI5MjUxOTk0MzI5NV1d"
     },
@@ -26,7 +26,7 @@
         "name":  "cb_2025_us_county_500k.shp",
         "kind":  "file",
         "size":  16737584,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.shp",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_county_500k.shp",
         "hash":  "a7789cffb876298d",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAAH+ymOgDAAAFAAAA1V5E27FkZsAgskgT7xgtwFnd6jnpeGZAfXkB9tHYUUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -34,21 +34,21 @@
         "name":  "cb_2025_us_county_500k.shpz",
         "kind":  "file",
         "size":  4031419,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.shpz",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_county_500k.shpz",
         "hash":  "ff91d598c9e8d053"
     },
     {
         "name":  "cb_2025_us_county_500k.shx",
         "kind":  "file",
         "size":  25980,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_county_500k.shx",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_county_500k.shx",
         "hash":  "55397e57c34229ef"
     },
     {
         "name":  "cb_2025_us_state_500k.colors",
         "kind":  "file",
         "size":  480,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.colors",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_state_500k.colors",
         "hash":  "654531346efa8dfe",
         "head":  "RE1DT0xPUjI4AAAAAAAAAAAolkAHAAAAREVOU0lUWTIAAAACAAAABQAxMTYuNwQAMjkuOQQANTguMAQANjcuMQMANi4xBQAyMzAuMwQANTkuOQYAMTI5OC4yBQAyOTEuMwUAMjI5LjEFADEwMi41BAA5MS4yBAAxMS42AwAxLjMFADU0NC4wBQAxNzcuNAQANDQuNQQANjkuOQQAMTcuNQUANDI0LjUEADEyLjMEADI0LjYHADExMzQ3LjUEADYwLjEFADEyMC40BAA2My4wBAA3My4yBAA3My41BQA2NDUuMgQAMzYuNAQANDIuOAUAMTIxLjQFADIyNC45BQA3NjEuNwUAMTEwLjMFADQzNy4zBQAxNzguOQUAMjUyLjUFADE1OC4xBQAyMjMuMQUAMTA2LjkFADI5MS45BgAxMDc4LjAEADQ1LjkFADkxNy4xBQAxODUuMwQAMjYuMwUAMTk0LjYDADcuOQUAMTk1LjgBAAIAAwAEAAUABgAHAAgACQAKAAsAAwAMAA0ADgAPABAAEQASABMAFAAVABYAFwAYABkAAAAaABsAHAAdAB4AHwAgACEAIgAjACQAJQAmAAAAAAAnAAAAKAApACoAKwAsAC0ALgAAAC8AMAAxADIA"
     },
@@ -56,7 +56,7 @@
         "name":  "cb_2025_us_state_500k.dbf",
         "kind":  "file",
         "size":  1418,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.dbf",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_state_500k.dbf",
         "hash":  "bc33faff92af07db",
         "head":  "A34MFTgAAACBABcAAAAAAAAAAAAAAAAAAAAAAAAAAABTVEFURQAAAAAAAEMBAAAAAgAAAAAAAAAAAAAAAAAAAFBPUDIwMjUAAAAATgAAAAAKAAAAAAAAAAAAAAAAAAAAREVOU0lUWQAAAABOAAAAAAoBAAAAAAAAAAAAAAAAAAAN"
     },
@@ -64,7 +64,7 @@
         "name":  "cb_2025_us_state_500k.prj",
         "kind":  "file",
         "size":  165,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.prj",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_state_500k.prj",
         "hash":  "0b9041e921d9ebb4",
         "head":  "R0VPR0NTWyJHQ1NfTm9ydGhfQW1lcmljYW5fMTk4MyIsREFUVU1bIkRfTm9ydGhfQW1lcmljYW5fMTk4MyIsU1BIRVJPSURbIkdSU18xOTgwIiw2Mzc4MTM3LDI5OC4yNTcyMjIxMDFdXSxQUklNRU1bIkdyZWVud2ljaCIsMF0sVU5JVFsiRGVncmVlIiwwLjAxNzQ1MzI5MjUxOTk0MzI5NV1d"
     },
@@ -72,7 +72,7 @@
         "name":  "cb_2025_us_state_500k.shp",
         "kind":  "file",
         "size":  4580792,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.shp",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_state_500k.shp",
         "hash":  "f97331a9d13d5cbf",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAACLy3OgDAAAFAAAA1V5E27FkZsAgskgT7xgtwFnd6jnpeGZAfXkB9tHYUUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -80,14 +80,14 @@
         "name":  "cb_2025_us_state_500k.shpz",
         "kind":  "file",
         "size":  1084801,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.shpz",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_state_500k.shpz",
         "hash":  "fac4e4e313ae2c48"
     },
     {
         "name":  "cb_2025_us_state_500k.shx",
         "kind":  "file",
         "size":  548,
-        "url":  "/DrawMapWeb_Names2/data/us/cb_2025_us_state_500k.shx",
+        "url":  "/DrawMapWeb2_Names/data/us/cb_2025_us_state_500k.shx",
         "hash":  "1105815d99632874",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEugDAAAFAAAA1V5E27FkZsAgskgT7xgtwFnd6jnpeGZAfXkB9tHYUUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADIAAGHyAABiKAAAF0AAAHlsAAAQKAAAiZgAACygAAC2PAAADegAAMQoAACu4AABcwwAAEqwAAG9wAAAMXoAAe8+AABk3gACVCAAAGDgAAK1BAAAOagAAu6wAABRqAADQFwAAF5AAAOeoAAAZKgABANMAA17yAARfxgAABCmABGPwgAARygAEdbuAAA+ygASFbwAADMoABJI6AAAFogAEl90AACIBAAS53wAADeQABMfEAAAZcgAE4TcAAAHKAATjAgAAFHoABPd9AAA2C4AFLYmAABI1gAU/wAAAFbeABVV4gAAt34AFg1kAAB5oAAWhwgAAMT6ABdMBgAALsgAF3rSAAANiAAXiF4AAZQOABkccAAAuXIAGdXmAAAj5AAZ+c4AAK3cABqnrgAA/SgAG6TaAAGizAAdR6oAAKCsAB3oWgAARbYAHi4UAAASKgAeQEIAADl+AB55xAAAKewAHqO0AABWpAAe+lwAAKt6AB+l2gAAObAAH9+OAAAoegAgCAwAAOg+ACDwTgAAVVIAIUWkAABWJgAhm84AAB/wACG7wgAAPggAIfnOAABEMAAiPgIAAFJYACKQXgAAYno="
     },
@@ -95,35 +95,35 @@
         "name":  "COMBINED-Sorted.txt.gz",
         "kind":  "file",
         "size":  27582416,
-        "url":  "/DrawMapWeb_Names2/data/us/COMBINED-Sorted.txt.gz",
+        "url":  "/DrawMapWeb2_Names/data/us/COMBINED-Sorted.txt.gz",
         "hash":  "2d4f10d0dea8af25"
     },
     {
         "name":  "COMBINED-Sorted.txt.gz.namesz",
         "kind":  "file",
         "size":  9347767,
-        "url":  "/DrawMapWeb_Names2/data/us/COMBINED-Sorted.txt.gz.namesz",
+        "url":  "/DrawMapWeb2_Names/data/us/COMBINED-Sorted.txt.gz.namesz",
         "hash":  "4bbc1fcec6cedfe8"
     },
     {
         "name":  "DrawMap_Names2.txt",
         "kind":  "file",
-        "size":  5153,
-        "url":  "/DrawMapWeb_Names2/data/us/DrawMap_Names2.txt",
-        "hash":  "185bc18de0937ba0"
+        "size":  5152,
+        "url":  "/DrawMapWeb2_Names/data/us/DrawMap_Names2.txt",
+        "hash":  "660d6f08bee98373"
     },
     {
         "name":  "US_Lakes.colors",
         "kind":  "file",
         "size":  27240,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.colors",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Lakes.colors",
         "hash":  "47182816cf20f0d9"
     },
     {
         "name":  "US_Lakes.dbf",
         "kind":  "file",
         "size":  1032666,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.dbf",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Lakes.dbf",
         "hash":  "a66fd442f7491473",
         "head":  "A3IDBhI1AACBAEwAAAAAAAAAAAAAAAAAAAAAAABXAABLSU5EAAAAAAAAAEMAAAAADAAAAAAAAAAAAAAAAAAAAE5BTUUAAAAAAAAAQwAAAAArAAAAAAAAAAAAAAAAAAAAU1RBVEUAAAAAAABDAAAAABQAAAAAAAAAAAAAAAAAAAAN"
     },
@@ -131,7 +131,7 @@
         "name":  "US_Lakes.prj",
         "kind":  "file",
         "size":  167,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.prj",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Lakes.prj",
         "hash":  "84cf5b9a3c1a444f",
         "head":  "R0VPR0NTWyJHQ1NfTm9ydGhfQW1lcmljYW5fMTk4MyIsREFUVU1bIkRfTm9ydGhfQW1lcmljYW5fMTk4MyIsU1BIRVJPSURbIkdSU18xOTgwIiw2Mzc4MTM3LjAsMjk4LjI1NzIyMjEwMV1dLFBSSU1FTVsiR3JlZW53aWNoIiwwLjBdLFVOSVRbIkRlZ3JlZSIsMC4wMTc0NTMyOTI1MTk5NDMzXV0="
     },
@@ -139,7 +139,7 @@
         "name":  "US_Lakes.shp",
         "kind":  "file",
         "size":  21219024,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.shp",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Lakes.shp",
         "hash":  "21183a2224048f7e",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAAKHjaOgDAAAFAAAA70CkrH32ZMCACZZ2rPQxQKg0+cvGfFDAMGT9Up7UUUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -147,28 +147,28 @@
         "name":  "US_Lakes.shpz",
         "kind":  "file",
         "size":  4401038,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.shpz",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Lakes.shpz",
         "hash":  "4d78e846928ac484"
     },
     {
         "name":  "US_Lakes.shx",
         "kind":  "file",
         "size":  108788,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Lakes.shx",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Lakes.shx",
         "hash":  "3ee2cbbff459cc0b"
     },
     {
         "name":  "US_Major_Roads_Web.colors",
         "kind":  "file",
         "size":  275180,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.colors",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.colors",
         "hash":  "ca4a5ac17d1294dd"
     },
     {
         "name":  "US_Major_Roads_Web.cpg",
         "kind":  "file",
         "size":  5,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.cpg",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.cpg",
         "hash":  "3ad3031f5503a440",
         "head":  "VVRGLTg="
     },
@@ -176,7 +176,7 @@
         "name":  "US_Major_Roads_Web.dbf",
         "kind":  "file",
         "size":  9904114,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.dbf",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.dbf",
         "hash":  "85a82100f9c2ebae",
         "head":  "A34GGVIZAgDhAEgAAAAAAAAAAAAAAAAAAAAAAAAAAABST0FEX0NMQVNTAEMBAAAACgAAAAAAAAAAAAAAAAAAAFJPQUROVU0AAAAAQwsAAAAGAAAAAAAAAAAAAAAAAAAAUk9BRE5BTUUAAABDEQAAAB4AAAAAAAAAAAAAAAAAAABKVVJJU05BTUUAAEMvAAAAFAAAAAAAAAAAAAAAAAAAAExBTkVTAAAAAAAATkMAAAACAAAAAAAAAAAAAAAAAAAAU1BFRURMSU0AAABORQAAAAMAAAAAAAAAAAAAAAAAAAAN"
     },
@@ -184,7 +184,7 @@
         "name":  "US_Major_Roads_Web.prj",
         "kind":  "file",
         "size":  147,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.prj",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.prj",
         "hash":  "3259f0e55290a82b",
         "head":  "R0VPR0NTWyJHQ1NfV0dTXzE5ODQiLERBVFVNWyJEX1dHU18xOTg0IixTUEhFUk9JRFsiV0dTXzE5ODQiLDYzNzgxMzcuMCwyOTguMjU3MjIzNTYzXV0sUFJJTUVNWyJHcmVlbndpY2giLDAuMF0sVU5JVFsiRGVncmVlIiwwLjAxNzQ1MzI5MjUxOTk0MzI5NV1d"
     },
@@ -192,7 +192,7 @@
         "name":  "US_Major_Roads_Web.shp",
         "kind":  "file",
         "size":  40062044,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.shp",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.shp",
         "hash":  "9dad78da91429f42",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAATGmLugDAAADAAAAFWH3ArPLZMC5FDs0LOoyQKpa2xK5vlDAKHgFE3/UUUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -200,28 +200,28 @@
         "name":  "US_Major_Roads_Web.shpz",
         "kind":  "file",
         "size":  7692913,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.shpz",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.shpz",
         "hash":  "67440135461dfc12"
     },
     {
         "name":  "US_Major_Roads_Web.shx",
         "kind":  "file",
         "size":  1100532,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Major_Roads_Web.shx",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Major_Roads_Web.shx",
         "hash":  "f4d4c43b5688cc5d"
     },
     {
         "name":  "US_Rivers.colors",
         "kind":  "file",
         "size":  12362,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.colors",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Rivers.colors",
         "hash":  "4b0217f1cffdfbff"
     },
     {
         "name":  "US_Rivers.dbf",
         "kind":  "file",
         "size":  553244,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.dbf",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Rivers.dbf",
         "hash":  "f411db866f7e62ac",
         "head":  "A3ICEwEYAADBAFoAAAAAAAAAAAAAAAAAAAAAAABXAABTSVpFAAAAAAAAAEMAAAAADAAAAAAAAAAAAAAAAAAAAE5BTUUAAAAAAAAAQwAAAAAuAAAAAAAAAAAAAAAAAAAARkVBVFVSRQAAAABDAAAAABUAAAAAAAAAAAAAAAAAAABTVFJBSExFUgAAAEMAAAAAAgAAAAAAAAAAAAAAAAAAAFNUQVRFAAAAAAAAQwAAAAAIAAAAAAAAAAAAAAAAAAAADQ=="
     },
@@ -229,7 +229,7 @@
         "name":  "US_Rivers.prj",
         "kind":  "file",
         "size":  167,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.prj",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Rivers.prj",
         "hash":  "84cf5b9a3c1a444f",
         "head":  "R0VPR0NTWyJHQ1NfTm9ydGhfQW1lcmljYW5fMTk4MyIsREFUVU1bIkRfTm9ydGhfQW1lcmljYW5fMTk4MyIsU1BIRVJPSURbIkdSU18xOTgwIiw2Mzc4MTM3LjAsMjk4LjI1NzIyMjEwMV1dLFBSSU1FTVsiR3JlZW53aWNoIiwwLjBdLFVOSVRbIkRlZ3JlZSIsMC4wMTc0NTMyOTI1MTk5NDMzXV0="
     },
@@ -237,7 +237,7 @@
         "name":  "US_Rivers.shp",
         "kind":  "file",
         "size":  12604028,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.shp",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Rivers.shp",
         "hash":  "2e5093fa32a06337",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAAGApPugDAAADAAAA+Mzgj7XGZMDAYvRT0f0xQKphAI1EclDAmSaloNu3UUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -245,28 +245,28 @@
         "name":  "US_Rivers.shpz",
         "kind":  "file",
         "size":  2713465,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.shpz",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Rivers.shpz",
         "hash":  "2764918d88fbe5a5"
     },
     {
         "name":  "US_Rivers.shx",
         "kind":  "file",
         "size":  49260,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Rivers.shx",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Rivers.shx",
         "hash":  "de9e96d22bd2c5ca"
     },
     {
         "name":  "US_Small_Streams_Web.colors",
         "kind":  "file",
         "size":  238554,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.colors",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Small_Streams_Web.colors",
         "hash":  "920a173c27d05504"
     },
     {
         "name":  "US_Small_Streams_Web.dbf",
         "kind":  "file",
         "size":  10732514,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.dbf",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Small_Streams_Web.dbf",
         "hash":  "d6b657d1c1b99048",
         "head":  "A3ICE9DRAQDBAFoAAAAAAAAAAAAAAAAAAAAAAABXAABTSVpFAAAAAAAAAEMAAAAADAAAAAAAAAAAAAAAAAAAAE5BTUUAAAAAAAAAQwAAAAAuAAAAAAAAAAAAAAAAAAAARkVBVFVSRQAAAABDAAAAABUAAAAAAAAAAAAAAAAAAABTVFJBSExFUgAAAEMAAAAAAgAAAAAAAAAAAAAAAAAAAFNUQVRFAAAAAAAAQwAAAAAIAAAAAAAAAAAAAAAAAAAADQ=="
     },
@@ -274,7 +274,7 @@
         "name":  "US_Small_Streams_Web.prj",
         "kind":  "file",
         "size":  167,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.prj",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Small_Streams_Web.prj",
         "hash":  "84cf5b9a3c1a444f",
         "head":  "R0VPR0NTWyJHQ1NfTm9ydGhfQW1lcmljYW5fMTk4MyIsREFUVU1bIkRfTm9ydGhfQW1lcmljYW5fMTk4MyIsU1BIRVJPSURbIkdSU18xOTgwIiw2Mzc4MTM3LjAsMjk4LjI1NzIyMjEwMV1dLFBSSU1FTVsiR3JlZW53aWNoIiwwLjBdLFVOSVRbIkRlZ3JlZSIsMC4wMTc0NTMyOTI1MTk5NDMzXV0="
     },
@@ -282,7 +282,7 @@
         "name":  "US_Small_Streams_Web.shp",
         "kind":  "file",
         "size":  71953444,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.shp",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Small_Streams_Web.shp",
         "hash":  "77076da91fb292dd",
         "head":  "AAAnCgAAAAAAAAAAAAAAAAAAAAAAAAAAAiT2EugDAAADAAAAbeLu8BqZZcCQw2eSqPUxQFyXxerNWFDA2AloImzOUUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -290,14 +290,14 @@
         "name":  "US_Small_Streams_Web.shpz",
         "kind":  "file",
         "size":  16177574,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.shpz",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Small_Streams_Web.shpz",
         "hash":  "d6f0a775ac9ddbb5"
     },
     {
         "name":  "US_Small_Streams_Web.shx",
         "kind":  "file",
         "size":  954084,
-        "url":  "/DrawMapWeb_Names2/data/us/US_Small_Streams_Web.shx",
+        "url":  "/DrawMapWeb2_Names/data/us/US_Small_Streams_Web.shx",
         "hash":  "a2768dd04c3fc9e0"
     }
 ]
