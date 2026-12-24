@@ -1,5 +1,5 @@
 <#
-  Local test server for DrawMap Phone Names2 (only for testing on this computer; Windows PowerShell 5.1+).
+  Local test server for DrawMap Phone2 Names (only for testing on this computer; Windows PowerShell 5.1+).
 
       powershell -ExecutionPolicy Bypass -File tools\devserver.ps1 -Port 8765 [-Data "C:\folder1;C:\folder2"]
 
@@ -83,7 +83,7 @@ function Get-Listing([string]$rel) {
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
-Write-Host "DrawMap Phone Names2 test server: http://localhost:$Port/"
+Write-Host "DrawMap Phone2 Names test server: http://localhost:$Port/"
 
 while ($listener.IsListening) {
     $ctx = $listener.GetContext()

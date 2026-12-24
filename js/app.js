@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=12';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=12';
-import { geodeticDistance } from './geo.js?v=12';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=13';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=13';
+import { geodeticDistance } from './geo.js?v=13';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -60,7 +60,7 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261224:06';
+const PUBLISHED = '20261224:11';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
@@ -76,7 +76,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=12', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=13', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -238,7 +238,7 @@ async function openFolder(folder) {
     showMessage('DrawMap - configuration', `Problems in ${folder.name}/${name}:\n` + c.errors.map((s) => '  - ' + s).join('\n'));
     return;
   }
-  document.title = 'DrawMap Phone Names2';
+  document.title = 'DrawMap Phone2 Names';
   bookmarkKey = 'drawmap.bookmarks:' + folder.name;   // Each data folder keeps its own bookmarks.
   loadMarks();
   layersKey = 'drawmap.layers:' + folder.name;
@@ -1469,7 +1469,7 @@ ui.zoomOut.onclick = () => setZoom(zoomFactor / 2);
 ui.prev.onclick = () => stepView(-1);
 ui.next.onclick = () => stepView(1);
 $('btnOrder').onclick = () => { closeToolsMenu(); if (data) resetLayerOrder(); };
-$('btnHelp').onclick = () => { closeToolsMenu(); showMessage('How to use DrawMap Phone Names2', HELP_TEXT + `\n\nVersion ${PUBLISHED}`); };
+$('btnHelp').onclick = () => { closeToolsMenu(); showMessage('How to use DrawMap Phone2 Names', HELP_TEXT + `\n\nVersion ${PUBLISHED}`); };
 ui.id.onclick = () => { if (data && !idBusy) setIdMode(!idMode); };
 // Choosing a tool (ID, or a tool in the Tools list) ends the other tools; its own click
 // (handled first) turned it on or off.  Zoom, pan and <Prev Next> do not.
@@ -2268,7 +2268,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=12');
+    const m = await import('./testhooks.js?v=13');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2365,7 +2365,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=12', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=13', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
@@ -3931,7 +3931,7 @@ function showVersionNotice(date) {
   bar.id = 'versionNotice';
   bar.setAttribute('role', 'status');
   const text = document.createElement('span');
-  text.textContent = `A new version of DrawMap Phone Names2${date ? ` (${date})` : ''} is ready.`;
+  text.textContent = `A new version of DrawMap Phone2 Names${date ? ` (${date})` : ''} is ready.`;
   const reload = document.createElement('button');
   reload.type = 'button';
   reload.textContent = 'Reload';
@@ -3940,7 +3940,7 @@ function showVersionNotice(date) {
   const later = document.createElement('button');
   later.type = 'button';
   later.textContent = 'Later';
-  later.title = 'Hide this; the new version loads the next time DrawMap Phone Names2 is opened';
+  later.title = 'Hide this; the new version loads the next time DrawMap Phone2 Names is opened';
   later.onclick = () => bar.remove();
   bar.append(text, reload, later);
   document.body.append(bar);

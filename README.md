@@ -1,4 +1,4 @@
-# DrawMapPhone_Names2
+# DrawMapPhone2_Names
 
 DrawMapWeb_Names2 for phones and tablets: how popular a first name is, state by state, on a map of the US.
 It has the same tools, laid out for fingers and a small screen.

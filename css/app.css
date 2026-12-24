@@ -1,4 +1,4 @@
-/* DrawMap Phone Names2: finger-sized controls; the map on top, the chart docked under it (beside it when the phone is sideways). */
+/* DrawMap Phone2 Names: finger-sized controls; the map on top, the chart docked under it (beside it when the phone is sideways). */
 html, body { margin: 0; height: 100%; font: 15px "Segoe UI", system-ui, -apple-system, sans-serif; color: #000; background: #f0f0f0; }
 body {
   height: 100dvh;                                   /* The visible height, without the phone's address bar. */
