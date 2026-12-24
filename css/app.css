@@ -15,33 +15,30 @@ label { display: inline-flex; align-items: center; min-height: 34px; }
 input[type=number] { width: 60px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
 input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
-/* Toolbar: two rows of buttons that share the width of the screen. */
+/* Toolbar: one row of joined buttons that share the width of the screen, 33px high with its borders. */
 #toolbar { flex: none; background: #f5f5f5; border-bottom: 1px solid #d0d0d0; }
-.btnRow { display: flex; gap: 1px; padding: 1px 3px; white-space: nowrap; }
+.btnRow { display: flex; margin: 1px 4px; border: 1px solid #888; border-radius: 5px; background: #fff; white-space: nowrap; }
 .btnRow > button, .btnRow > span { flex: 1 1 auto; }
 .btnRow > .menuWrap { flex: 0 0 auto; position: relative; }
-#toolbar button { min-height: 34px; min-width: 32px; padding: 3px 5px; font-size: 14px; border: 1px solid transparent; border-radius: 4px; background: transparent; touch-action: manipulation; }
+#toolbar button { min-height: 28px; min-width: 32px; padding: 2px 5px; font-size: 14px; border: 0; border-radius: 0; background: transparent; touch-action: manipulation; }
+.btnRow > * + * { border-left: 1px solid #bbb !important; }
+.btnRow > :first-child, .btnRow > :first-child > button { border-radius: 4px 0 0 4px !important; }
+.btnRow > :last-child, .btnRow > :last-child > button { border-radius: 0 4px 4px 0 !important; }
 #toolbar button.icon { font-size: 17px; line-height: 1; }
 #toolbar button:active:not(:disabled) { background: #e3eefa; }
 #toolbar button:disabled { color: #a0a0a0; }
-#toolbar button.toggle[aria-pressed="true"] { background: #cce4f7; border-color: #3b84d6; }
-#btnTools { font-weight: bold; }
-#nameButtons { border-top: 1px solid #e2e2e2; gap: 5px; padding: 3px 5px; }
-#toolbar #nameButtons button { flex: 1 1 0; min-height: 32px; background: #fff; border-color: #888; }
-#toolbar #nameButtons button:disabled { border-color: #ccc; }
-#toolbar #nameButtons button[aria-pressed="true"] { background: #cce4f7; border-color: #3b84d6; }
+#toolbar button.toggle[aria-pressed="true"] { background: #cce4f7; }
+#btnNames, #btnTools { font-weight: bold; }
+/* Blue while one of its tools is on. */
+#toolbar .menuWrap:has(> .dropMenu > .menuItem[aria-pressed="true"]) > button { background: #cce4f7; }
 
-#nameButtons > .menuWrap { flex: 1 1 0; }
-#toolbar #btnMore { width: 100%; }
-#toolbar #moreWrap:has([role=menuitemcheckbox][aria-pressed="true"]) #btnMore { background: #cce4f7; border-color: #3b84d6; }
-
-/* Tools list */
+/* Names and Tools lists */
 .dropMenu { position: absolute; top: 100%; right: 0; z-index: 60; min-width: 250px; max-width: calc(100vw - 16px); max-height: 75vh; overflow-y: auto; background: #fff; border: 1px solid #a0a0a0; box-shadow: 2px 3px 8px rgba(0,0,0,0.25); padding: 3px 0; }
+#namesMenu { left: 0; right: auto; min-width: 200px; }
 .dropMenu hr { border: 0; border-top: 1px solid #ddd; margin: 3px 0; }
-#toolbar #toolsMenu button.menuItem, #toolbar #moreMenu button.menuItem { display: block; width: 100%; text-align: left; border-radius: 0; min-height: 38px; font-size: 15px; padding: 4px 14px 4px 30px; position: relative; white-space: normal; }
-#toolbar #moreMenu button.menuItem { border-color: transparent; }
-#toolbar #toolsMenu button.menuItem[aria-pressed="true"], #toolbar #moreMenu button.menuItem[aria-pressed="true"] { background: #cce4f7; border-color: transparent; }
-#toolbar #toolsMenu button.menuItem[aria-pressed="true"]::before, #toolbar #moreMenu button.menuItem[aria-pressed="true"]::before { content: "\2713"; position: absolute; left: 11px; }
+#toolbar #toolsMenu button.menuItem, #toolbar #namesMenu button.menuItem { display: block; width: 100%; text-align: left; border-radius: 0; min-height: 38px; font-size: 15px; padding: 4px 14px 4px 30px; position: relative; white-space: normal; }
+#toolbar #toolsMenu button.menuItem[aria-pressed="true"], #toolbar #namesMenu button.menuItem[aria-pressed="true"] { background: #cce4f7; border-color: transparent; }
+#toolbar #toolsMenu button.menuItem[aria-pressed="true"]::before, #toolbar #namesMenu button.menuItem[aria-pressed="true"]::before { content: "\2713"; position: absolute; left: 11px; }
 #toolbar #toolsMenu button.subHead::after { content: "\25B8"; position: absolute; right: 12px; }
 #toolbar #toolsMenu .subWrap.open > button.subHead::after { content: "\25BE"; }
 #toolbar #toolsMenu .subWrap.open > button.subHead { background: #eef3ff; }
@@ -202,18 +199,20 @@ dialog.sheet .tableWrap { max-height: none; flex: 1 1 auto; min-height: 0; }
 #versionNotice button { flex: none; min-height: 38px; }
 
 @media (max-width: 480px) { .wideOnly { display: none; } }
-@media (max-width: 380px) { #toolbar .btnRow:first-child button { font-size: 14px; padding-left: 2px; padding-right: 2px; min-width: 32px; } }
+@media (max-width: 350px) {
+  #toolbar .btnRow > button, #toolbar .menuWrap > button { font-size: 13px; padding-left: 2px; padding-right: 2px; min-width: 28px; }
+  #toolbar #btnFull, #toolbar #btnZoomWindow { min-width: max-content; }
+}
 
 /* On a phone a list, or Compare names, takes the room of the chart too. */
 @media (max-width: 599px), (max-height: 599px) {
   #main:has(#cpPanel:not([hidden])) #dock, #main:has(#byPanel:not([hidden])) #dock, #main:has(#nlPanel:not([hidden]):not(.parked)) #dock { display: none; }
 }
 
-/* A phone held sideways: one toolbar row, and the chart beside the map. */
+/* A phone held sideways: the chart beside the map. */
 @media (orientation: landscape) and (max-height: 520px) {
-  #toolbar { display: flex; }
-  #toolbar .btnRow { flex: 1 1 0; border-top: 0; }
-  #toolbar button, #toolbar #nameButtons button { min-height: 32px; }
+  #namesMenu:not([hidden]) { display: grid; width: max-content; grid-auto-flow: column; grid-template-rows: repeat(5, auto); }   /* Two columns: no scrolling. */
+  #namesMenu hr { display: none; }
   #main { flex-direction: row; }
   #dock { width: 48%; max-width: 460px; overflow-y: auto; border-left: 1px solid #888; }
   #dock:not(:has(> :not([hidden]))) { display: none; }

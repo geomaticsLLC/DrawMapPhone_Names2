@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=8';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=8';
-import { geodeticDistance } from './geo.js?v=8';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=9';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=9';
+import { geodeticDistance } from './geo.js?v=9';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -23,30 +23,30 @@ const NORTH_ARROW_MM = 13;
 const FEET_PER_MILE = 5280;
 const ZOOM_PROMPT_1 = 'Window: drag a box over the area to show (tap Window again to stop)';
 const ZOOM_PROMPT_2 = 'Window: lift your finger at the opposite corner';
-const DRAG_PROMPT = 'Drag: a finger on the map only moves it (tap Drag again to stop)';
 const ID_PROMPT = 'Tap near a symbol, or inside a polygon, to see its record (tap ID again to stop)';
 const DOUBLE_TAP_MS = 350;          // Two taps this close in time (and DOUBLE_TAP_MM in place) zoom in.
 const DOUBLE_TAP_MM = 8;
 const HELP_TEXT =
   'Move the map: drag it with one finger.\n' +
-  'Zoom: pinch with two fingers, double-tap to zoom in, or use + and −.\n' +
+  'Zoom: spread two fingers to zoom in, pinch them to zoom out; double-tap to zoom in; or use + and −.\n' +
   'Full: shows the whole map again.  ◀ and ▶: the last map view, and forward again.\n' +
   'Window: drag a box over the area to zoom to it.\n' +
-  'Drag: turns the other tools off, so a finger on the map only moves it.\n\n' +
+  '\n' +
+  'Names ▾ has the first names tools:\n' +
   'Name: type a first name (spellings joined with + are added together), choose Girls or Boys, the years and what to shade by, and tap Show.  ' +
   'The states are shaded light to dark, with the key and the trend chart under the map.  The chart follows the state at the middle of the map until you tap a state: ' +
   'then it holds the states you tap, up to six, and a tap on one of them takes it off.  A tap also shows the state\'s figures.  ' +
   'Put a finger on the chart to see a year\'s figures.  Name goes back to the name and years.  Clear empties the chart, Save CSV downloads its figures, Cancel closes it, and End ends First Name.\n' +
-  'Least and Most: every name with its number of babies, the fewest or the most first, for a state (at first the one at the middle of the map) or All.  ' +
+  'Least popular and Most popular: every name with its number of babies, the fewest or the most first, for a state (at first the one at the middle of the map) or All.  ' +
   'Name and Count sort the list; tap again to reverse it.  Go to jumps to the first name that starts with the letters you type.  ' +
   'Tap a name for its map and trend chart; List goes back to the list.\n' +
-  'Compare: two girls\' or two boys\' names in one chart.\n' +
-  'More, Rising / Falling: the names that rose or fell the most from the first year to the last, with their babies in the two years.  ' +
+  'Compare names: two girls\' or two boys\' names in one chart.\n' +
+  'Rising / Falling: the names that rose or fell the most from the first year to the last, with their babies in the two years.  ' +
   'Change is in babies per 10,000 of that sex.\n' +
-  'More, Birth year: when the people with a name were born, and so about how old they are.  The pale band is the middle half of them; people who have died count too.\n' +
-  'More, Starts / Ends with: the names that start or end with the letters you type, or both.  Show puts them all on the map, added together.  You can type Mar* or *lyn in Name, Compare and Birth year too.\n' +
-  'More, New / Vanished: the names that are in the file for the first time, or the last time, in the years you choose.  They may only have been too rare for it before or since.\n' +
-  'More, Top name by state: each state\'s first name, on the map.  Move the slider to change the year, or choose from the list, which has the top name of each year for a state or All; tap a state for its first five names; zoom in to see more names.\n' +
+  'Birth year: when the people with a name were born, and so about how old they are.  The pale band is the middle half of them; people who have died count too.\n' +
+  'Starts / Ends with: the names that start or end with the letters you type, or both.  Show puts them all on the map, added together.  You can type Mar* or *lyn in Name, Compare names and Birth year too.\n' +
+  'New / Vanished: the names that are in the file for the first time, or the last time, in the years you choose.  They may only have been too rare for it before or since.\n' +
+  'Top name by state: each state\'s first name, on the map.  Move the slider to change the year, or choose from the list, which has the top name of each year for a state or All; tap a state for its first five names; zoom in to see more names.\n' +
   'The years are the same everywhere.  A name given to fewer than 5 babies in a state in a year is not in the Social Security file: "fewer than 5" is not 0.\n\n' +
   'Tools ▾:\n' +
   '  ID: then tap a line, or inside a polygon, to see its record.  Close keeps ID on; Cancel stops it.\n' +
@@ -63,23 +63,23 @@ const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261223:07';
+const PUBLISHED = '20261224:05';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
-  full: $('btnFull'), zoomIn: $('btnZoomIn'), zoomOut: $('btnZoomOut'), zoomWindow: $('btnZoomWindow'), drag: $('btnDrag'),
+  full: $('btnFull'), zoomIn: $('btnZoomIn'), zoomOut: $('btnZoomOut'), zoomWindow: $('btnZoomWindow'),
   prev: $('btnPrev'), next: $('btnNext'),
   id: $('btnId'), zoomLabel: $('zoomLabel'),
   bookmarks: $('btnBookmarks'),
   tools: $('btnTools'), toolsMenu: $('toolsMenu'),
   prompt: $('prompt'), start: $('startPanel'),
-  firstName: $('btnName'), least: $('btnLeast'), most: $('btnMost'), moves: $('btnMoves'), top: $('btnTop'), more: $('btnMore'), compare: $('btnCompare'), birth: $('btnBirth'), part: $('btnPart'), news: $('btnNews'),
+  firstName: $('btnName'), least: $('btnLeast'), most: $('btnMost'), moves: $('btnMoves'), top: $('btnTop'), names: $('btnNames'), namesMenu: $('namesMenu'), compare: $('btnCompare'), birth: $('btnBirth'), part: $('btnPart'), news: $('btnNews'),
   status: $('statusText'), progress: $('progress'), coords: $('coordText'),
   rotate: $('btnRotate'), rotateDeg: $('rotateDeg'), rotateBox: $('rotateBox'),
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=8', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=9', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -133,7 +133,6 @@ let mapImage = null, mapImageView = null;                 // ImageBitmap and the
 let renderBusy = false, renderingView = null, failedView = null;
 
 let idMode = false, idBusy = false;
-let dragMode = false;
 let shapesVersion = 0;                                    // Raised when a layer read after the map was shown arrives.
 let labelsVersion = 0;                                    // Raised when a layer's label texts arrive.
 let nameVersion = 0;                                      // Raised when First Name shades the states again (or stops).
@@ -352,7 +351,6 @@ function resetMap() {
   closeToolWin();
   setIdMode(false);
   setZoomWindowMode(false);
-  setDragMode(false);
   setRotateMode(false);
   rotation = 0;
   data = null;
@@ -430,8 +428,8 @@ function setZoom(z) {
   const loaded = !!data;
   ui.zoomIn.disabled = !(loaded && zoomFactor < MAX_ZOOM);
   ui.zoomOut.disabled = !(loaded && zoomFactor > MIN_ZOOM);
-  for (const b of [ui.full, ui.zoomWindow, ui.drag, ui.id, ui.bookmarks, $('btnOrder')]) b.disabled = !loaded;
-  for (const b of [ui.firstName, ui.least, ui.most, ui.moves, ui.top, ui.more, ui.compare, ui.birth, ui.part, ui.news]) b.disabled = !loaded || nameLayer < 0;   // They need LAYERn_NAMES_FILE.
+  for (const b of [ui.full, ui.zoomWindow, ui.id, ui.bookmarks, $('btnOrder')]) b.disabled = !loaded;
+  for (const b of [ui.firstName, ui.least, ui.most, ui.moves, ui.top, ui.names, ui.compare, ui.birth, ui.part, ui.news]) b.disabled = !loaded || nameLayer < 0;   // They need LAYERn_NAMES_FILE.
   recordView();
   updateHistoryButtons();
   if (loaded) computeTransform(W, H);
@@ -1041,20 +1039,10 @@ function drawLegend(R) {
 }
 
 // ======================================================================================
-// Modes: ID, Window and Drag exclude each other.
+// Modes: ID and Window exclude each other.  With neither (nor Rotate) on, one finger moves the map; two fingers always zoom.
 function setCursor() {
   canvas.classList.toggle('cross', idMode || zoomWindowMode);
-  canvas.classList.toggle('grab', dragMode || rotateMode);
-}
-
-/** Drag: the left button held down on the map moves the map (same scale). */
-function setDragMode(on) {
-  if (on && idMode) setIdMode(false);
-  if (on && zoomWindowMode) setZoomWindowMode(false);
-  dragMode = on;
-  ui.drag.setAttribute('aria-pressed', String(on));
-  setCursor();
-  showPrompt(on ? DRAG_PROMPT : '');
+  canvas.classList.toggle('grab', rotateMode);
 }
 
 function showPrompt(text) {
@@ -1064,7 +1052,6 @@ function showPrompt(text) {
 }
 
 function setIdMode(on) {
-  if (on && dragMode) setDragMode(false);
   if (on && zoomWindowMode) setZoomWindowMode(false);
   idMode = on;
   if (!on) closeRecord();
@@ -1075,7 +1062,6 @@ function setIdMode(on) {
 }
 
 function setZoomWindowMode(on) {
-  if (on && dragMode) setDragMode(false);
   if (on && idMode) setIdMode(false);
   zoomWindowMode = on;
   zoomCornerSet = false;
@@ -1484,7 +1470,6 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
   lastTap = { t: e.timeStamp, x: p.x, y: p.y };
-  if (dragMode) return;                   // Drag: a finger only moves the map.
   if (namesOn) {                          // First Name: the state's figures at once, and its line in the chart unless this was half a double-tap.
     updateNameTip(p);
     clearTimeout(nameTapTimer);
@@ -1534,12 +1519,11 @@ canvas.addEventListener('wheel', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]:modal') || e.target.matches?.('option')) return;   // A modal box, or an open state or year list, handles its own Esc.
   if (!ui.toolsMenu.hidden) closeToolsMenu();
-  else if (!$('moreMenu').hidden) closeMoreMenu();
+  else if (!ui.namesMenu.hidden) closeNamesMenu();
   else if (rotateMode) setRotateMode(false);
   else if (toolWin || nameListOpen() || compareOpen() || birthOpen()) { closeToolWin(); closeNameList(); closeCompare(); closeBirth(); }   // First Name, Bookmarks; Least or Most popular; Compare names.
   else if (idMode) setIdMode(false);
   else if (zoomWindowMode) setZoomWindowMode(false);
-  else if (dragMode) setDragMode(false);
   else return;
   e.preventDefault();
 });
@@ -1549,18 +1533,17 @@ ui.full.onclick = showFullExtent;
 ui.zoomIn.onclick = () => setZoom(zoomFactor * 2);
 ui.zoomOut.onclick = () => setZoom(zoomFactor / 2);
 ui.zoomWindow.onclick = () => { if (data) setZoomWindowMode(!zoomWindowMode); };
-ui.drag.onclick = () => { if (data) setDragMode(!dragMode); };
 ui.prev.onclick = () => stepView(-1);
 ui.next.onclick = () => stepView(1);
 $('btnOrder').onclick = () => { closeToolsMenu(); if (data) resetLayerOrder(); };
 $('btnHelp').onclick = () => { closeToolsMenu(); showMessage('How to use DrawMap Phone Names2', HELP_TEXT + `\n\nVersion ${PUBLISHED}`); };
 ui.id.onclick = () => { closeToolsMenu(); if (data && !idBusy) setIdMode(!idMode); };
-// Choosing a tool (Window, Drag, or a tool in the Tools list) ends the other tools; its own click
+// Choosing a tool (Window, or a tool in the Tools list) ends the other tools; its own click
 // (handled first) turned it on or off.  Zoom, pan and <Prev Next> do not.
 $('toolbar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b === ui.tools) return;
-  const isTool = b === ui.zoomWindow || b === ui.drag || b === ui.id || b === ui.bookmarks;
+  const isTool = b === ui.zoomWindow || b === ui.id || b === ui.bookmarks;
   if (isTool) {
     endOtherTools(b);
     if (smallScreen()) { closeCompare(); closeBirth(); closeNameList(); }   // They cover the map.
@@ -2253,7 +2236,7 @@ $('bmPanelClose').onclick = closeToolWin;
 
 // ======================================================================================
 // Tools stay on until Esc, their Cancel button, choosing them again, or choosing another tool.
-// Map tools (Window, Drag, ID) stay on after each use.  Window tools (Name, Bookmarks) stay open
+// Map tools (Window, ID) stay on after each use.  Window tools (Name, Bookmarks) stay open
 // beside the map after each pick, ready for the next one.  Only one tool is on at a time.  Zoom, pan,
 // <Prev and Next> leave the tool on, and so do the Least and Most popular lists.
 let toolWin = null;                     // The open window tool: {el, button, close}, or null.
@@ -2278,7 +2261,6 @@ function closeToolWin() {
 /** End every tool except keep's (the toolbar button or Tools item just chosen; its own click turned it on or off). */
 function endOtherTools(keep) {
   if (idMode && keep !== ui.id) setIdMode(false);
-  if (dragMode && keep !== ui.drag) setDragMode(false);
   if (zoomWindowMode && keep !== ui.zoomWindow) setZoomWindowMode(false);
   if (toolWin && toolWin.button !== keep) closeToolWin();
   if (rotateMode && keep !== ui.rotate) setRotateMode(false);
@@ -2292,20 +2274,21 @@ function niceStep(range, count) {
   return 10 * p;
 }
 
-// ---- More: Rising / Falling and Top name by state ----
-function closeMoreMenu() {
-  $('moreMenu').hidden = true;
-  ui.more.setAttribute('aria-expanded', 'false');
+// ---- Names: the drop-down list of the first names tools ----
+function closeNamesMenu() {
+  ui.namesMenu.hidden = true;
+  ui.names.setAttribute('aria-expanded', 'false');
 }
-ui.more.onclick = () => {
-  if (!$('moreMenu').hidden) { closeMoreMenu(); return; }
-  $('moreMenu').hidden = false;
-  ui.more.setAttribute('aria-expanded', 'true');
+ui.names.onclick = () => {
+  if (!ui.namesMenu.hidden) { closeNamesMenu(); return; }
+  ui.namesMenu.hidden = false;
+  ui.names.setAttribute('aria-expanded', 'true');
 };
+ui.namesMenu.addEventListener('click', (e) => { if (e.target.closest('.menuItem')) closeNamesMenu(); }, true);   // Before the tool opens.
 
 document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#toolsWrap') && !ui.toolsMenu.hidden) closeToolsMenu();
-  if (!e.target.closest('#moreWrap') && !$('moreMenu').hidden) closeMoreMenu();
+  if (!e.target.closest('#namesWrap') && !ui.namesMenu.hidden) closeNamesMenu();
 });
 
 async function chooseFolder() {
@@ -2353,7 +2336,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=8');
+    const m = await import('./testhooks.js?v=9');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2450,7 +2433,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=8', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=9', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
@@ -3506,9 +3489,9 @@ ui.most.onclick = () => showNameList(true);
 $('nlRising').onchange = $('nlFalling').onchange = () => chooseMoves($('nlRising').checked);
 $('nlPlace').onchange = updateNameList;
 $('nlGirls').onchange = $('nlBoys').onchange = updateNameList;
-ui.moves.onclick = () => { closeMoreMenu(); showNameList(true, true); };
-ui.part.onclick = () => { closeMoreMenu(); showNameList(true, false, true); };
-ui.news.onclick = () => { closeMoreMenu(); showNameList(true, false, false, true); };
+ui.moves.onclick = () => { showNameList(true, true); };
+ui.part.onclick = () => { showNameList(true, false, true); };
+ui.news.onclick = () => { showNameList(true, false, false, true); };
 $('nlStart').oninput = $('nlEnd').oninput = updateNameList;
 $('nlGo').onclick = showListedPart;
 $('nlPanel').addEventListener('keydown', (e) => {            // Enter is Show in Starts / Ends with (on a button or in an open list it is theirs).
@@ -3742,7 +3725,7 @@ function birthText(title, state, sex, f) {
     `Middle year: ${f.mid} (age ${age(f.mid)}).  Most in one year: ${f.peak} (${nameNum(f.most, 0)}).  People who have died count too.`;
 }
 
-ui.birth.onclick = () => { closeMoreMenu(); toggleBirth(); };
+ui.birth.onclick = () => { toggleBirth(); };
 $('byGo').onclick = () => showBirth(true);
 $('byGirls').onchange = $('byBoys').onchange = $('byPlace').onchange = () => showBirth(false);
 $('byCancel').onclick = $('byClose').onclick = closeBirth;
@@ -3969,7 +3952,7 @@ async function toggleTopNames() {
   await startTopNames();
 }
 
-ui.top.onclick = () => { closeMoreMenu(); toggleTopNames(); };
+ui.top.onclick = () => { toggleTopNames(); };
 $('tnYear').oninput = showTopNames;
 $('tnYearPick').onchange = () => { $('tnYear').value = $('tnYearPick').value; showTopNames(); };
 $('tnPlace').onchange = fillTopList;
