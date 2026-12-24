@@ -1,5 +1,5 @@
 // app.js - DrawMap Names2 in the browser: draws the Shape file layers named in DrawMap_Names2.cfg
-// (LAYER1 on top), each with its own symbol, with the same tools as DrawMapPC_Names2, the simplified
+// (LAYER1 on top), each with its own symbol, with the same tools as DrawMapPC2_Names, the simplified
 // Windows DrawMap for first names.  Made from DrawMapWeb_Names.
 //
 // The map is a simple equirectangular view: longitude is scaled by cos(middle latitude) so one
@@ -1537,7 +1537,7 @@ function restoreLastView() {
 // ---- Layers on and off (legend check boxes) ----
 /** The name a layer's settings are saved under: its Shape file name, and when an earlier layer draws the
  *  same file (the states as LAYER1 and LAYER6), " (layern)" after it, so each keeps its own (as LayerKey
- *  in DrawMapPC_Names2). */
+ *  in DrawMapPC2_Names). */
 const layerKey = (lc) => {
   const fileOf = (l) => l.shapePath.split(/[\\/]/).pop().toLowerCase();
   const name = fileOf(lc), k = cfg.layers.indexOf(lc);
@@ -2297,7 +2297,7 @@ async function start() {
 
 // ======================================================================================
 // The Name button on the map (First Name): how popular a first name is, state by state (as MainForm.Names.vb
-// and MainForm.NamesChart.vb in DrawMapPC_Names2).
+// and MainForm.NamesChart.vb in DrawMapPC2_Names).
 //
 //   It works on the polygon layer with LAYERn_NAMES_FILE (namesworker.js reads that file, at the
 //   first use in a visit).  The window asks for a name, girls or boys, and a year or a range of years,
@@ -3123,7 +3123,7 @@ $('fnChartCancel').onclick = () => { closeNameChart(); canvas.focus(); };
 new ResizeObserver(() => drawNameChart()).observe($('fnChartCanvas'));
 
 // ======================================================================================
-// The three buttons on the map, at its upper left corner (as MainForm.NameButtons.vb in DrawMapPC_Names2):
+// The three buttons on the map, at its upper left corner (as MainForm.NameButtons.vb in DrawMapPC2_Names):
 //
 //   Name            The First Name window (above).
 //   Least popular   A list of every name with its number of babies, the fewest first.
@@ -3550,7 +3550,7 @@ $('cpCanvas').addEventListener('pointerleave', (e) => { if (e.pointerType === 'm
 new ResizeObserver(() => drawNameChart(compareView)).observe($('cpCanvas'));
 
 // ======================================================================================
-// Birth year: when the people with a name were born (as MainForm.NamesBirth.vb in DrawMapPC_Names2).
+// Birth year: when the people with a name were born (as MainForm.NamesBirth.vb in DrawMapPC2_Names).
 //   Type a name (spellings joined with + are added together) and press Show: the chart has the babies of every year of the
 //   names file, with the years in which the middle half of them were born in a pale band, and the text gives those years, the
 //   middle one and the year with the most.  It starts with All, the states added together, as people move; Girls or Boys and the
@@ -3669,7 +3669,7 @@ $('byCanvas').addEventListener('pointerleave', (e) => { if (e.pointerType === 'm
 new ResizeObserver(() => drawNameChart(birthView)).observe($('byCanvas'));
 
 // ======================================================================================
-// Top name by state (as MainForm.NamesTop.vb in DrawMapPC_Names2): the map shows each state's most popular girls' or boys'
+// Top name by state (as MainForm.NamesTop.vb in DrawMapPC2_Names): the map shows each state's most popular girls' or boys'
 // name in one year.
 //   The slider picks the year, so names can be seen spreading over the country.  The names that are first in the most
 //   states have a color each (up to eight), which a name keeps from year to year; the others are gray.  The name is written
