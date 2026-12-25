@@ -39,8 +39,8 @@ The settings and how the names are counted are described in the README of DrawMa
 This site has no map data of its own. `data/us/files.json` lists the files of DrawMapWeb2_Names
 (`/DrawMapWeb2_Names/data/us/`), so both sites must be on the same address, and DrawMapWeb2_Names must stay
 published. After its data changes, run `tools/make-manifest.ps1` here and publish. The settings file is this site's
-own, `data/us/DrawMap_Names2.txt`: it is that of DrawMapWeb2_Names without the lakes, rivers and small streams, which this
-app does not draw (`make-manifest.ps1` leaves their files out of the list). A change to the settings there must be made here too.
+own, `data/us/DrawMap_Names2.txt`: it has the same four layers as that of DrawMapWeb2_Names. Neither app draws the lakes, rivers
+and small streams (`make-manifest.ps1` leaves their files out of the list). A change to the settings there must be made here too.
 After a new names file, first run `tools/make-names-packed.ps1` in DrawMapWeb2_Names: it writes the compact copy
 (`COMBINED-Sorted.txt.gz.namesz`, 9 MB) that this app reads instead of the 28 MB file. It holds the same figures. If it
 is missing, or was made from another names file, the app reads the names file itself.
