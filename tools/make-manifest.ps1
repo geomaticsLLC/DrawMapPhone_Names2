@@ -10,7 +10,8 @@
 # Run it after adding, removing or replacing files here or in DrawMapWeb2_Names\data.
 param(
     [string]$Root = (Join-Path $PSScriptRoot '..\data'),
-    [string]$Shared = (Join-Path $PSScriptRoot '..\..\DrawMapWeb2_Names\data')
+    [string]$Shared = (Join-Path $PSScriptRoot '..\..\DrawMapWeb2_Names\data'),
+    [string]$LeaveOut = '^US_(Lakes|Rivers|Small_Streams)'      # Layers this app does not draw: not listed.
 )
 
 function Get-Head([IO.FileInfo]$f) {
@@ -36,7 +37,7 @@ Get-ChildItem -LiteralPath $Root -Directory | ForEach-Object {
     $shared = Join-Path $Shared $dir.Name
     $linked = 0
     if (Test-Path -LiteralPath $shared -PathType Container) {
-        foreach ($f in Get-ChildItem -LiteralPath $shared -File | Where-Object { $_.Name -ne 'files.json' } | Sort-Object Name) {
+        foreach ($f in Get-ChildItem -LiteralPath $shared -File | Where-Object { $_.Name -ne 'files.json' -and $_.Name -notmatch $LeaveOut } | Sort-Object Name) {
             if ($seen.ContainsKey($f.Name.ToLowerInvariant())) { continue }
             $url = '/DrawMapWeb2_Names/data/' + [Uri]::EscapeDataString($dir.Name) + '/' + [Uri]::EscapeDataString($f.Name)
             $item = [ordered]@{ name = $f.Name; kind = 'file'; size = $f.Length; url = $url; hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.Substring(0, 16).ToLowerInvariant() }

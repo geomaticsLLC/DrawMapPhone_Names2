@@ -38,7 +38,9 @@ The settings and how the names are counted are described in the README of DrawMa
 
 This site has no map data of its own. `data/us/files.json` lists the files of DrawMapWeb2_Names
 (`/DrawMapWeb2_Names/data/us/`), so both sites must be on the same address, and DrawMapWeb2_Names must stay
-published. After its data or its `DrawMap_Names2.txt` changes, run `tools/make-manifest.ps1` here and publish.
+published. After its data changes, run `tools/make-manifest.ps1` here and publish. The settings file is this site's
+own, `data/us/DrawMap_Names2.txt`: it is that of DrawMapWeb2_Names without the lakes, rivers and small streams, which this
+app does not draw (`make-manifest.ps1` leaves their files out of the list). A change to the settings there must be made here too.
 After a new names file, first run `tools/make-names-packed.ps1` in DrawMapWeb2_Names: it writes the compact copy
 (`COMBINED-Sorted.txt.gz.namesz`, 9 MB) that this app reads instead of the 28 MB file. It holds the same figures. If it
 is missing, or was made from another names file, the app reads the names file itself.
@@ -48,9 +50,8 @@ What is downloaded, in this order:
 | What | Size | When |
 |---|---|---|
 | States | 1 MB | First. The map is then on the screen and every button works. |
-| Rivers, counties, lakes, major roads | 19 MB | Next, one after another, the smallest first. They wait while the names are being read. |
+| Counties, major roads | 13 MB | Next, one after another, the smallest first. They wait while the names are being read. |
 | Names | 9 MB | The first time a names button is used. |
-| Small streams | 16 MB | When the map is zoomed in to 1" = 18.9 mi (100,000 ft) or closer. |
 
 A layer that is turned off in the legend is not downloaded until it is turned on.
 

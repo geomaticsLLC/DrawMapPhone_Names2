@@ -9,9 +9,9 @@
 // The map image is drawn by a Web Worker (worker.js), OVERSCAN of the map size larger on every
 // side, so dragging shows real map at the edges; the old image is shown moved/scaled meanwhile.
 
-import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=14';
-import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=14';
-import { geodeticDistance } from './geo.js?v=14';
+import { parseConfig, CONFIG_FILE_NAME, cssColor, inScaleRange } from './config.js?v=15';
+import { pickFolder, folderFromFileList, storedFolder, canPickFolder, readText, findShapeFile, sampleFolder } from './sources.js?v=15';
+import { geodeticDistance } from './geo.js?v=15';
 
 const MARGIN_MM = 6;
 const MAX_ZOOM = 2 ** 20;
@@ -47,20 +47,19 @@ const HELP_TEXT =
   'Top name by state: each state\'s first name, on the map.  Move the slider to change the year, or choose from the list, which has the top name of each year for a state or All; tap a state for its first five names; zoom in to see more names.\n' +
   'The years are the same everywhere.  A name given to fewer than 5 babies in a state in a year is not in the Social Security file: "fewer than 5" is not 0.\n\n' +
   'Tools ▾:\n' +
-  '  MapTips: with no tool on, tap a road, a river, a lake or a county for a small box with its name or figures.  MapTips lists the layers that have them: tap one to turn it off or on.  ' +
+  '  MapTips: with no tool on, tap a road or a county for a small box with its name or figures.  MapTips lists the layers that have them: tap one to turn it off or on.  ' +
   'The speech bubble in the legend does the same.\n' +
   '  Bookmarks: New… saves this map view under a name; Mark Here saves it under the next number, marked on the map; tap a name to go back to it.\n' +
   '  Layers in first order: after layers were moved in the legend.\n\n' +
   'Legend: tap LEGEND to open it or fold it away.  Tap a layer to turn it off or on, or its arrow to fold its list.  Hold a layer and drag it up or down to change which is drawn on top.\n' +
   'Rotate (under the north arrow): drag one finger on the map to turn it, or type the degrees.  Tap the north arrow for north up.\n' +
-  'Small streams are downloaded (16 MB) the first time you zoom in to 1" = 18.9 mi (100,000 ft) or closer.\n' +
   'The view, bookmarks and layer choices are kept in this browser on this phone.';
 
 const $ = (id) => document.getElementById(id);
 // The release number: the ?v=N this file was loaded with (tools/set-version.ps1 raises it); only for loading new files.  The end of the help shows PUBLISHED.
 const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '?';
 // When this release was published, YYYYMMDD:HH (written by tools/set-version.ps1): the version people see.
-const PUBLISHED = '20261224:11.1';
+const PUBLISHED = '20261225:07';
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const ui = {
@@ -76,7 +75,7 @@ const ui = {
 };
 
 // ---- Worker requests ----
-const worker = new Worker(new URL('./worker.js?v=14', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker.js?v=15', import.meta.url), { type: 'module' });
 const pending = new Map();
 let nextId = 1;
 worker.onmessage = (e) => {
@@ -2268,7 +2267,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (local && params.has('testdata')) {
-    const m = await import('./testhooks.js?v=14');
+    const m = await import('./testhooks.js?v=15');
     m.install({ openFolder, request, namesRequest, getState, setView, invalidate });
     return;
   }
@@ -2365,7 +2364,7 @@ const namesPending = new Map();
 let namesNextId = 1;
 function namesRequest(type, payload) {
   if (!namesWorker) {
-    namesWorker = new Worker(new URL('./namesworker.js?v=14', import.meta.url), { type: 'module' });
+    namesWorker = new Worker(new URL('./namesworker.js?v=15', import.meta.url), { type: 'module' });
     namesWorker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'progress') { ui.progress.value = m.percent; return; }
